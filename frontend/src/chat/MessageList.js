@@ -1,77 +1,113 @@
 /**
  * Reusable message list component.
- * Renders user, bot, and system note messages with Tookie branding and typing state.
+ * Dispatches bot message payloads to modular reply renderers.
  */
 
-const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[c]));
+import { esc } from './renderers/htmlEscape.js';
+import { renderTextWithSources } from './renderers/TextWithSourcesRenderer.js';
+import { renderTable } from './renderers/TableRenderer.js';
+import { renderNavigationCard } from './renderers/NavigationCardRenderer.js';
+import { renderError } from './renderers/ErrorRenderer.js';
 
 const SUGGESTIONS = [
-  'Are Florida condos allowed for DSCR loans?',
-  "What conditions are open on Priya Shah's loan?",
-  'Pipeline by program',
-  'What is the wire cutoff time?',
+  'What is the DSCR formula?',
+  'Show loans with open conditions',
+  'Where is the condition due date?',
+  'Unknown policy: parental leave',
 ];
 
-export function createMessageList({ onSuggestionClick } = {}) {
+function renderPayload(payload, handlers) {
+  switch (payload?.type) {
+    case 'text_with_sources':
+      return renderTextWithSources(payload);
+    case 'table':
+      return renderTable(payload);
+    case 'navigation':
+      return renderNavigationCard(payload, handlers);
+    case 'error':
+      return renderError(payload);
+    default:
+      return renderTextWithSources({ text: payload?.text || '' });
+  }
+}
+
+export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
   const el = document.createElement('div');
   el.className = 'chat-messages';
   el.setAttribute('role', 'log');
   el.setAttribute('aria-live', 'polite');
 
   function render(messages, { thinking = false } = {}) {
+    el.innerHTML = '';
+
     if (!messages.length && !thinking) {
-      el.innerHTML = `
-        <div class="chat-empty">
-          <div class="chat-empty-avatar">
-            <img src="/tookie-icon.png" alt="Tookie">
-          </div>
-          <h2>Ask Tookie anything about your loans</h2>
-          <p>Ask policy questions, inspect live loan conditions, or explore your pipeline.</p>
-          <div class="chat-suggestions">
-            ${SUGGESTIONS.map((q) => `<button type="button" class="suggestion-chip" data-query="${esc(q)}">${esc(q)}</button>`).join('')}
-          </div>
+      const empty = document.createElement('div');
+      empty.className = 'chat-empty';
+      empty.innerHTML = `
+        <div class="chat-empty-avatar">
+          <img src="/tookie-icon.png" alt="Tookie">
+        </div>
+        <h2>Ask Tookie anything about your loans</h2>
+        <p>Ask policy questions, inspect live loan conditions, or locate fields in the portal.</p>
+        <div class="chat-suggestions">
+          ${SUGGESTIONS.map((q) => `<button type="button" class="suggestion-chip" data-query="${esc(q)}">${esc(q)}</button>`).join('')}
         </div>
       `;
-      el.querySelectorAll('.suggestion-chip').forEach((btn) => {
+      empty.querySelectorAll('.suggestion-chip').forEach((btn) => {
         btn.addEventListener('click', () => onSuggestionClick?.(btn.dataset.query));
       });
+      el.appendChild(empty);
       return;
     }
 
-    const itemsHtml = messages
-      .map((m) => {
-        if (m.role === 'user') {
-          return `<div class="msg-row msg-row-user"><div class="msg msg-user">${esc(m.text)}</div></div>`;
-        }
-        if (m.role === 'note' || m.role === 'error') {
-          return `<div class="msg-row"><div class="msg msg-note">${esc(m.text)}</div></div>`;
-        }
-        return `
-          <div class="msg-row msg-row-bot">
-            <div class="bot-avatar"><img src="/tookie-icon.png" alt="Tookie"></div>
-            <div class="msg msg-bot">${esc(m.text)}</div>
-          </div>
-        `;
-      })
-      .join('');
+    for (const m of messages) {
+      if (m.role === 'user') {
+        const row = document.createElement('div');
+        row.className = 'msg-row msg-row-user';
+        const bubble = document.createElement('div');
+        bubble.className = 'msg msg-user';
+        bubble.textContent = m.text;
+        row.appendChild(bubble);
+        el.appendChild(row);
+        continue;
+      }
 
-    const typingHtml = thinking
-      ? `
-        <div class="msg-row msg-row-bot">
-          <div class="bot-avatar"><img src="/tookie-icon.png" alt="Tookie"></div>
-          <div class="typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>
-        </div>
-      `
-      : '';
+      if (m.role === 'note') {
+        const row = document.createElement('div');
+        row.className = 'msg-row';
+        const bubble = document.createElement('div');
+        bubble.className = 'msg msg-note';
+        bubble.textContent = m.text;
+        row.appendChild(bubble);
+        el.appendChild(row);
+        continue;
+      }
 
-    el.innerHTML = itemsHtml + typingHtml;
+      const row = document.createElement('div');
+      row.className = 'msg-row msg-row-bot';
+      const avatar = document.createElement('div');
+      avatar.className = 'bot-avatar';
+      avatar.innerHTML = '<img src="/tookie-icon.png" alt="Tookie">';
+      row.appendChild(avatar);
+
+      const payload = m.payload || (m.role === 'error'
+        ? { type: 'error', errorType: 'api_error', message: m.text }
+        : { type: 'text_with_sources', text: m.text || '' });
+
+      row.appendChild(renderPayload(payload, { onNavigate }));
+      el.appendChild(row);
+    }
+
+    if (thinking) {
+      const row = document.createElement('div');
+      row.className = 'msg-row msg-row-bot';
+      row.innerHTML = `
+        <div class="bot-avatar"><img src="/tookie-icon.png" alt="Tookie"></div>
+        <div class="typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>
+      `;
+      el.appendChild(row);
+    }
+
     el.scrollTop = el.scrollHeight;
   }
 

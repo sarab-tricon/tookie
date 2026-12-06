@@ -35,7 +35,10 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee' 
     if (!text || thinking) return;
     const history = messages
       .filter((m) => m.role === 'user' || m.role === 'bot')
-      .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text }));
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        text: m.payload?.text || m.text || '',
+      }));
 
     messages = [...messages, { role: 'user', text }];
     thinking = true;
