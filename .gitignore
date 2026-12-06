@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.*
+config.json
+
+# Build outputs
+dist/
+build/
+
+# Runtime & logs
+*.log
+tookie/data/
+data/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
