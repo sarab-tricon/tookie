@@ -8,7 +8,7 @@ import { createMessageList } from './MessageList.js';
 import { createChatInput } from './ChatInput.js';
 import { sendChatMessage } from '../services/chatService.js';
 
-export function createChatContainer({ variant = 'fullscreen', role = 'employee' } = {}) {
+export function createChatContainer({ variant = 'fullscreen', role = 'employee', onNavigate } = {}) {
   const container = document.createElement('section');
   container.className = `chat-container chat-container--${variant}`;
 
@@ -17,6 +17,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee' 
 
   const messageList = createMessageList({
     onSuggestionClick: (query) => handleSend(query),
+    onNavigate,
   });
 
   const chatInput = createChatInput({
