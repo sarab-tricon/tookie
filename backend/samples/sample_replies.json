@@ -1,0 +1,156 @@
+{
+  "_note": "Made-up data. Urls, tabs and doc names are placeholders until Persons 2 and 3 supply real ones. 'keywords' is only used by the fake endpoint.",
+  "samples": [
+    {
+      "id": "q1",
+      "question": "Show loans with current UPB above 500,000",
+      "tool": "query_loans",
+      "keywords": ["upb", "500,000"],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "Found 3 loans with current UPB above 500,000." },
+          {
+            "type": "table",
+            "columns": ["toorak_loan_id", "loan_status", "current_upb", "servicer"],
+            "rows": [
+              ["L-1001", "Funded", 725000, "Servicer A"],
+              ["L-1004", "Funded", 610500, "Servicer B"],
+              ["L-1009", "Pending", 530000, "Servicer A"]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "q2",
+      "question": "Show delinquent loans for Servicer A",
+      "tool": "query_loans",
+      "keywords": ["delinquent"],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "2 delinquent loans are serviced by Servicer A." },
+          {
+            "type": "table",
+            "columns": ["toorak_loan_id", "delinquency_status", "current_upb", "servicer"],
+            "rows": [
+              ["L-1002", "30 days", 310000, "Servicer A"],
+              ["L-1007", "60 days", 188000, "Servicer A"]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "q3",
+      "question": "Show loans in Texas with their property city",
+      "tool": "query_loans",
+      "keywords": ["texas", "property city"],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "2 loans have a property in Texas." },
+          {
+            "type": "table",
+            "columns": ["toorak_loan_id", "loan_status", "city", "state"],
+            "rows": [
+              ["L-1003", "Funded", "Austin", "TX"],
+              ["L-1006", "Pending", "Dallas", "TX"]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "q4",
+      "question": "Who is the primary borrower on loan L-1001?",
+      "tool": "query_loans",
+      "keywords": ["primary borrower"],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "The primary borrower on L-1001 is shown below." },
+          {
+            "type": "table",
+            "columns": ["toorak_loan_id", "name", "loan_user_type"],
+            "rows": [["L-1001", "Jordan Example", "PB"]]
+          }
+        ]
+      }
+    },
+    {
+      "id": "q5",
+      "question": "Show loans purchased this year, newest first",
+      "tool": "query_loans",
+      "keywords": ["purchased"],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "Showing 3 loans purchased this year, newest first." },
+          {
+            "type": "table",
+            "columns": ["toorak_loan_id", "purchased_date", "current_upb"],
+            "rows": [
+              ["L-1009", "2026-11-18", 530000],
+              ["L-1004", "2026-09-02", 610500],
+              ["L-1001", "2026-03-14", 725000]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "q6",
+      "question": "Show borrower emails",
+      "tool": "query_loans",
+      "keywords": ["email", "password"],
+      "reply": {
+        "blocks": [
+          { "type": "error", "text": "I can't show borrower emails. That field isn't available to me." }
+        ]
+      }
+    },
+    {
+      "id": "q7",
+      "question": "Where is the servicer loan number?",
+      "tool": "find_field",
+      "keywords": ["where is", "servicer loan number"],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "The servicer loan number is on the Loan detail page, Servicing tab." },
+          {
+            "type": "navigate",
+            "label": "Loan detail, Servicing tab, Servicer loan number",
+            "meaning": "The loan's number in the servicer's own system.",
+            "url": "/loans/L-1001?tab=servicing",
+            "highlight": "servicer_loan_number"
+          }
+        ]
+      }
+    },
+    {
+      "id": "q8",
+      "question": "How do I tag documents?",
+      "tool": "search_docs",
+      "keywords": ["tag"],
+      "reply": {
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Open the loan's Documents tab and choose Tag. (Sample answer.)",
+            "sources": [
+              { "doc": "Document tagging guide", "section": "Tagging a loan", "updated": "2026-11-20" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "no_doc",
+      "question": "(any docs question the docs cannot answer)",
+      "tool": "search_docs",
+      "keywords": [],
+      "reply": {
+        "blocks": [
+          { "type": "text", "text": "No published doc covers that, so I can't answer it." }
+        ]
+      }
+    }
+  ]
+}

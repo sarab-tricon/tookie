@@ -6,6 +6,7 @@ qa_files/
 # Environment & secrets
 .env
 .env.*
+!.env.example
 config.json
 
 # Build outputs
@@ -26,3 +27,5 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 .pytest_cache/
+# Python
+.venv/
