@@ -1,0 +1,307 @@
+{
+  "version": "1.1.0",
+  "app": "Toorak LOS (QA)",
+  "pages": [
+    {
+      "page": "Dashboard",
+      "url_template": "/loans/list?tab=0",
+      "meaning": "Dashboard view showing All items, Waivers & Scenarios, Conditions, and Discussions with search and filter controls.",
+      "doc_link": null
+    },
+    {
+      "page": "Loans",
+      "url_template": "/loans/list?tab=1&subTab=detailView",
+      "meaning": "Searchable and filterable detail table view of all loans in the Loan Origination System.",
+      "doc_link": null
+    },
+    {
+      "page": "Loan Detail",
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "meaning": "Individual loan view with tabs for Loan Details, Property Details, Documents, Guideline Outputs, Conditions, Discussions, and Sanctions Screening.",
+      "doc_link": null
+    },
+    {
+      "page": "Purchase & Settlements",
+      "url_template": "/loans/list?tab=2",
+      "meaning": "Bundle and settlement management view showing Bundle ID, Bundle Status, Funding, Originator, Closing Date, and total lending amounts.",
+      "doc_link": null
+    }
+  ],
+  "fields": [
+    {
+      "page": "Dashboard",
+      "tab": "All",
+      "field": "Dashboard Search",
+      "aliases": ["search here", "search dashboard", "db search"],
+      "meaning": "Search input on the Dashboard used to filter items by keyword or loan identifier.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-0",
+      "field_selector": "[data-testid=\"db-search\"]"
+    },
+    {
+      "page": "Dashboard",
+      "tab": "All",
+      "field": "Dashboard Filter",
+      "aliases": ["filter", "filter button", "db filter"],
+      "meaning": "Toggles the filter panel on the Dashboard to narrow down displayed items.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-0",
+      "field_selector": "[data-testid=\"db-filter-toggle-button\"]"
+    },
+    {
+      "page": "Dashboard",
+      "tab": "All",
+      "field": "Proceed Button",
+      "aliases": ["proceed", "proceed to loans"],
+      "meaning": "Action button on the Dashboard to proceed with the selected loan workflow.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-0",
+      "field_selector": "[data-testid=\"Proceed-loans-btn\"]"
+    },
+    {
+      "page": "Dashboard",
+      "tab": "All",
+      "field": "All Tab",
+      "aliases": ["all items", "dashboard all"],
+      "meaning": "Displays all combined Dashboard items across waivers, scenarios, conditions, and discussions.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-0",
+      "field_selector": "#simple-tab-0"
+    },
+    {
+      "page": "Dashboard",
+      "tab": "Waivers & Scenarios",
+      "field": "Waivers & Scenarios",
+      "aliases": ["waivers", "scenarios", "waivers and scenarios"],
+      "meaning": "Dashboard tab listing loan waiver requests and scenario reviews.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-1",
+      "field_selector": "#simple-tab-1"
+    },
+    {
+      "page": "Dashboard",
+      "tab": "Conditions",
+      "field": "Dashboard Conditions",
+      "aliases": ["conditions tab"],
+      "meaning": "Dashboard tab displaying open underwriting and closing conditions.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-2",
+      "field_selector": "#simple-tab-2"
+    },
+    {
+      "page": "Dashboard",
+      "tab": "Discussions",
+      "field": "Dashboard Discussions",
+      "aliases": ["discussions tab"],
+      "meaning": "Dashboard tab showing active loan discussion threads.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=0",
+      "tab_selector": "#simple-tab-3",
+      "field_selector": "#simple-tab-3"
+    },
+    {
+      "page": "Loans",
+      "tab": null,
+      "field": "Loan Count",
+      "aliases": ["total loans", "number of loans"],
+      "meaning": "Displays the total count of loans matching the current Loans list view and filters.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=1&subTab=detailView",
+      "tab_selector": null,
+      "field_selector": "[data-testid=\"loan-count\"]"
+    },
+    {
+      "page": "Loans",
+      "tab": null,
+      "field": "Loans Table",
+      "aliases": ["loan list", "loans grid", "detail view"],
+      "meaning": "Main table listing loans with columns including Toorak Loan Id, Loan Type, Status, Loan Stage, Initial Loan Amount ($), DSCR Tie Out, and Target Closing Date.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=1&subTab=detailView",
+      "tab_selector": null,
+      "field_selector": "[data-testid=\"loanlist-container\"]"
+    },
+    {
+      "page": "Loans",
+      "tab": null,
+      "field": "Notification Badge",
+      "aliases": ["notifications", "alerts badge"],
+      "meaning": "Header badge indicating the number of unread notifications.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=1&subTab=detailView",
+      "tab_selector": null,
+      "field_selector": "[data-testid=\"notification-badge-icon\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Loan Details",
+      "field": "Loan Details Tab",
+      "aliases": ["loan details", "loan info"],
+      "meaning": "Primary tab on the Loan Detail page showing core loan terms, borrower info, and logic test results.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-loanDetails\"]",
+      "field_selector": "[id$=\"-T-loanDetails\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Property Details",
+      "field": "Property Details Tab",
+      "aliases": ["property details", "collateral details"],
+      "meaning": "Tab on the Loan Detail page displaying subject property and collateral information.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-propertyDetails\"]",
+      "field_selector": "[id$=\"-T-propertyDetails\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Documents",
+      "field": "Documents Tab",
+      "aliases": ["documents", "loan documents"],
+      "meaning": "Tab on the Loan Detail page for viewing and managing uploaded loan documents.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-documents\"]",
+      "field_selector": "[id$=\"-T-documents\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Guideline Outputs",
+      "field": "Guideline Outputs Tab",
+      "aliases": ["guideline outputs", "guidelines"],
+      "meaning": "Tab on the Loan Detail page showing automated underwriting guideline evaluation outputs.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-guidelineOutputs\"]",
+      "field_selector": "[id$=\"-T-guidelineOutputs\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Conditions",
+      "field": "Conditions Tab",
+      "aliases": ["loan conditions", "exceptions enquiries"],
+      "meaning": "Tab on the Loan Detail page listing loan-level conditions and exception enquiries.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-exceptionsEnquiries\"]",
+      "field_selector": "[id$=\"-T-exceptionsEnquiries\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Discussions",
+      "field": "Discussions Tab",
+      "aliases": ["loan discussions", "comments"],
+      "meaning": "Tab on the Loan Detail page for internal and originator discussion threads on the loan.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-discussions\"]",
+      "field_selector": "[id$=\"-T-discussions\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Sanctions Screening",
+      "field": "Sanctions Screening Tab",
+      "aliases": ["sanctions screening", "ofac screening", "ofac"],
+      "meaning": "Tab on the Loan Detail page showing OFAC and sanctions screening results for the loan.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-ofacScreening\"]",
+      "field_selector": "[id$=\"-T-ofacScreening\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Loan Details",
+      "field": "Sanctions Status",
+      "aliases": ["ofac chip", "sanctions chip", "ofac status"],
+      "meaning": "Header status badge indicating the current OFAC/Sanctions screening state for the loan.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-loanDetails\"]",
+      "field_selector": "[data-testid=\"ofac-loan-header-chip\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Loan Details",
+      "field": "General Waiver Request",
+      "aliases": ["request waiver", "waiver button", "general waiver"],
+      "meaning": "Button on the Loan Detail page to submit a general waiver request for the loan.",
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-loanDetails\"]",
+      "field_selector": "[data-testid=\"request-waiver-btn\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Loan Details",
+      "field": "Failed Logic Tests",
+      "aliases": ["logic tests failed", "failure result"],
+      "meaning": null,
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-loanDetails\"]",
+      "field_selector": "[data-testid=\"failed-section-wrapper\"]"
+    },
+    {
+      "page": "Loan Detail",
+      "tab": "Loan Details",
+      "field": "Passed Parameters",
+      "aliases": ["max min parameters", "passed section"],
+      "meaning": null,
+      "doc_link": null,
+      "url_template": "/loan/createLoan/{loan_type}/{loan_stage}/{loan_id}",
+      "tab_selector": "[id$=\"-T-loanDetails\"]",
+      "field_selector": "[data-testid=\"passed-section-wrapper\"]"
+    },
+    {
+      "page": "Purchase & Settlements",
+      "tab": null,
+      "field": "Date Range Filter",
+      "aliases": ["date range", "bundle date range"],
+      "meaning": "Date range selector button on Purchase & Settlements used to filter bundles by date.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=2",
+      "tab_selector": null,
+      "field_selector": "[data-testid=\"date-range-button\"]"
+    },
+    {
+      "page": "Purchase & Settlements",
+      "tab": null,
+      "field": "Bundle Closing Date",
+      "aliases": ["closing date", "bundle closing"],
+      "meaning": "Scheduled or actual closing date for a loan purchase bundle.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=2",
+      "tab_selector": null,
+      "field_selector": "[data-testid$=\"_closingDate\"]"
+    },
+    {
+      "page": "Purchase & Settlements",
+      "tab": null,
+      "field": "Bundle Originator",
+      "aliases": ["originator name", "bundle seller"],
+      "meaning": "Name of the correspondent lender or originator associated with the purchase bundle.",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=2",
+      "tab_selector": null,
+      "field_selector": "[data-testid$=\"_originatorName\"]"
+    },
+    {
+      "page": "Purchase & Settlements",
+      "tab": null,
+      "field": "Bundle Loan Type",
+      "aliases": ["loan type format", "bundle loan type"],
+      "meaning": "Summary of the loan types included in the purchase bundle (e.g., Bridge Loan).",
+      "doc_link": null,
+      "url_template": "/loans/list?tab=2",
+      "tab_selector": null,
+      "field_selector": "[data-testid$=\"_loanTypeFormat\"]"
+    }
+  ]
+}

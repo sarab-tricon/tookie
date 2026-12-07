@@ -1,6 +1,8 @@
 # Dependencies
 node_modules/
 
+qa_files/
+
 # Environment & secrets
 .env
 .env.*
@@ -20,3 +22,7 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
