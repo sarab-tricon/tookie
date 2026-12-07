@@ -1,5 +1,5 @@
 -- Tookie test database: core tables from the purchased-loans schema + made-up data.
--- Test use only. Run as a superuser on an empty database:  psql -d tookie_test -f db/test-db.sql
+-- Test use only. Setup steps: docs/database.md (run as a superuser on an empty database).
 -- Index definitions are left out (trigram/GIN indexes are not needed for a demo).
 -- Table definitions are copied from the hand-derived schema file, which is unverified.
 

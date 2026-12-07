@@ -28,12 +28,8 @@ uvicorn backend.main:app --port 4400 --reload
 Port 4400 is what the frontend calls. Without `GROQ_API_KEY` it runs in fake mode (sample replies).
 
 ## Test database (Docker)
-```
-docker run -d --name tookie-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tookie_test -p 5432:5432 postgres:16
-docker cp backend/db/test-db.sql tookie-pg:/test-db.sql
-docker exec tookie-pg psql -U postgres -d tookie_test -f /test-db.sql
-```
-Set `DATABASE_URL` in `backend/.env` (see `.env.example`; it connects as `tookie_ro`).
+Full steps, commands and troubleshooting: [`docs/database.md`](../docs/database.md).
+Short version: start Postgres in Docker, load `backend/db/test-db.sql`, set `DATABASE_URL` in `backend/.env`.
 
 ## Tests
 ```
