@@ -7,9 +7,12 @@ details and the UI asks the user before going anywhere.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from backend.tools.navigation import find_field
+
+_PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z0-9_]+)\}")
 
 TOOL_DEFINITION: dict[str, Any] = {
     "type": "function",
@@ -43,7 +46,12 @@ def run(args: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         loan_type=args.get("loan_type") or None,
         loan_stage=args.get("loan_stage") or None,
     )
-    for_model = {k: result.get(k) for k in ("status", "page", "tab", "field", "meaning")}
+    link = result.get("url") or result.get("url_template")
+    missing_params = list(dict.fromkeys(_PLACEHOLDER_RE.findall(link))) if link else []
+    for_model = {
+        **{k: result.get(k) for k in ("status", "page", "tab", "field", "meaning")},
+        "missing_params": missing_params,
+    }
     if result["status"] == "not_found":
         return for_model, []
     block = {
@@ -52,7 +60,8 @@ def run(args: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         "tab": result.get("tab"),
         "field": result.get("field"),
         "meaning": result.get("meaning"),
-        "link": result.get("url") or result.get("url_template"),
+        "link": link,
+        "missing_params": missing_params,
         "doc_link": result.get("doc_link"),
         "tab_selector": result.get("tab_selector"),
         "field_selector": result.get("field_selector"),
