@@ -7,6 +7,8 @@
 import { createChatContainer } from '../chat/ChatContainer.js';
 import { USE_MOCKS } from '../services/chatService.js';
 
+const ICON_URL = new URL('../../public/tookie-icon.png', import.meta.url).href;
+
 export function createFullScreenChatPage() {
   const page = document.createElement('div');
   page.className = 'fullscreen-page';
@@ -16,7 +18,7 @@ export function createFullScreenChatPage() {
   header.innerHTML = `
     <div class="page-header-inner">
       <div class="brand">
-        <div class="brand-avatar"><img src="/tookie-icon.png" alt="Tookie"></div>
+        <div class="brand-avatar"><img src="${ICON_URL}" alt="Tookie"></div>
         <div>
           <h1 class="brand-title">Tookie</h1>
           <span class="brand-subtitle">Acme Lending Assistant</span>

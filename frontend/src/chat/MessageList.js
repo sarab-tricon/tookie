@@ -9,6 +9,8 @@ import { renderTable } from './renderers/TableRenderer.js';
 import { renderNavigationCard } from './renderers/NavigationCardRenderer.js';
 import { renderError } from './renderers/ErrorRenderer.js';
 
+const ICON_URL = new URL('../../public/tookie-icon.png', import.meta.url).href;
+
 const SUGGESTIONS = [
   'What is the DSCR formula?',
   'Show loans with open conditions',
@@ -45,7 +47,7 @@ export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
       empty.className = 'chat-empty';
       empty.innerHTML = `
         <div class="chat-empty-avatar">
-          <img src="/tookie-icon.png" alt="Tookie">
+          <img src="${ICON_URL}" alt="Tookie">
         </div>
         <h2>Ask Tookie anything about your loans</h2>
         <p>Ask policy questions, inspect live loan conditions, or locate fields in the portal.</p>
@@ -87,7 +89,7 @@ export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
       row.className = 'msg-row msg-row-bot';
       const avatar = document.createElement('div');
       avatar.className = 'bot-avatar';
-      avatar.innerHTML = '<img src="/tookie-icon.png" alt="Tookie">';
+      avatar.innerHTML = `<img src="${ICON_URL}" alt="Tookie">`;
       row.appendChild(avatar);
 
       const payload = m.payload || (m.role === 'error'
@@ -102,7 +104,7 @@ export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
       const row = document.createElement('div');
       row.className = 'msg-row msg-row-bot';
       row.innerHTML = `
-        <div class="bot-avatar"><img src="/tookie-icon.png" alt="Tookie"></div>
+        <div class="bot-avatar"><img src="${ICON_URL}" alt="Tookie"></div>
         <div class="typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>
       `;
       el.appendChild(row);

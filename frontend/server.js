@@ -39,7 +39,8 @@ const server = http.createServer((req, res) => {
     return res.end('Not found');
   }
 
-  const publicTarget = path.resolve(publicDir, pathname.replace(/^\/+/, ''));
+  const relPublic = pathname.replace(/^\/+/, '').replace(/^public\//, '');
+  const publicTarget = path.resolve(publicDir, relPublic);
   if (pathname !== '/' && publicTarget.startsWith(publicDir + path.sep) && fs.existsSync(publicTarget) && fs.statSync(publicTarget).isFile()) {
     return sendFile(res, publicTarget);
   }
