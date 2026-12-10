@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Tookie — Loan Assistant",
+  "version": "0.1.0",
+  "description": "Embedded AI loan assistant side panel for qa.toorakcapital.info.",
+  "icons": {
+    "128": "public/tookie-icon.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://qa.toorakcapital.info/*"],
+      "js": ["src/panel/contentLoader.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["src/*", "public/*"],
+      "matches": ["https://qa.toorakcapital.info/*"]
+    }
+  ]
+}
