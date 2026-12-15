@@ -101,45 +101,24 @@ def _q(table: str, column: str) -> str:
 
 
 # ---- Build the SQL (pure function, no database needed) --------------------------------------
-def build_query(request: Any) -> dict[str, Any]:
-    """Validate the request and return {"sql", "params", "limit", "out_columns", "types"}.
-
-    SQL uses %s placeholders (psycopg style); values are always passed as parameters.
-    """
-    if not isinstance(request, dict):
-        raise QueryError("The request is empty.")
-    columns = request.get("columns")
-    filters = request.get("filters") or []
-    sort = request.get("sort") or []
-
-    if not isinstance(columns, list) or len(columns) == 0:
-        raise QueryError('Choose at least one column. "All columns" is not allowed.')
-    if len(columns) > 30:
-        raise QueryError("Too many columns requested (max 30).")
-    if not isinstance(filters, list) or len(filters) > 20:
-        raise QueryError("Too many filters (max 20).")
-    if not isinstance(sort, list) or len(sort) > 3:
-        raise QueryError("Too many sort fields (max 3).")
-
-    limit = request.get("limit", DEFAULT_LIMIT)
+def _check_limit(limit: Any) -> int:
     if isinstance(limit, float) and limit.is_integer():
         limit = int(limit)
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise QueryError("The limit must be a whole number of 1 or more.")
-    limit = min(limit, MAX_LIMIT)
+    return min(limit, MAX_LIMIT)
 
-    used = {"loan"}
 
-    # SELECT
-    selected = [_resolve_field(c) for c in columns]
-    used.update(t for t, _, _ in selected)
+def _output_names(selected: list[tuple[str, str, str]]) -> list[str]:
+    """Output column names; a name used twice gets its table as a prefix."""
     counts: dict[str, int] = {}
     for _, column, _ in selected:
         counts[column] = counts.get(column, 0) + 1
-    out_columns = [f"{t}_{c}" if counts[c] > 1 else c for t, c, _ in selected]
-    select_sql = ", ".join(f'{_q(t, c)} AS "{out_columns[i]}"' for i, (t, c, _) in enumerate(selected))
+    return [f"{t}_{c}" if counts[c] > 1 else c for t, c, _ in selected]
 
-    # WHERE
+
+def _where_clauses(filters: list[Any], used: set[str]) -> tuple[list[str], list[Any]]:
+    """Validate filters. Returns (WHERE parts, parameters). Adds the tables they touch to `used`."""
     params: list[Any] = []
     where = ['"loan"."deleted_on" IS NULL']
     for flt in filters:
@@ -169,6 +148,50 @@ def build_query(request: Any) -> dict[str, Any]:
         else:
             params.append(_check_value(column, ftype, flt.get("value")))
             where.append(f"{col} {SQL_OPS[op]} %s")
+    return where, params
+
+
+def _joins_sql(used: set[str]) -> str:
+    """LEFT JOINs for the related tables that are actually used."""
+    return " ".join(
+        f'LEFT JOIN public."{t}" AS "{t}" ON "{t}"."loan_id" = "loan"."loan_id" AND "{t}"."deleted_on" IS NULL'
+        for t in TABLE_ORDER
+        if t != "loan" and t in used
+    )
+
+
+def build_query(request: Any) -> dict[str, Any]:
+    """Validate the request and return {"sql", "params", "limit", "out_columns", "types"}.
+
+    SQL uses %s placeholders (psycopg style); values are always passed as parameters.
+    """
+    if not isinstance(request, dict):
+        raise QueryError("The request is empty.")
+    columns = request.get("columns")
+    filters = request.get("filters") or []
+    sort = request.get("sort") or []
+
+    if not isinstance(columns, list) or len(columns) == 0:
+        raise QueryError('Choose at least one column. "All columns" is not allowed.')
+    if len(columns) > 30:
+        raise QueryError("Too many columns requested (max 30).")
+    if not isinstance(filters, list) or len(filters) > 20:
+        raise QueryError("Too many filters (max 20).")
+    if not isinstance(sort, list) or len(sort) > 3:
+        raise QueryError("Too many sort fields (max 3).")
+
+    limit = _check_limit(request.get("limit", DEFAULT_LIMIT))
+
+    used = {"loan"}
+
+    # SELECT
+    selected = [_resolve_field(c) for c in columns]
+    used.update(t for t, _, _ in selected)
+    out_columns = _output_names(selected)
+    select_sql = ", ".join(f'{_q(t, c)} AS "{out_columns[i]}"' for i, (t, c, _) in enumerate(selected))
+
+    # WHERE
+    where, params = _where_clauses(filters, used)
 
     # ORDER BY
     order_parts = []
@@ -183,15 +206,11 @@ def build_query(request: Any) -> dict[str, Any]:
         order_parts.append(f"{_q(table, column)} {direction.upper()} NULLS LAST")
 
     # FROM + JOINs (only tables that are actually used)
-    joins = [
-        f'LEFT JOIN public."{t}" AS "{t}" ON "{t}"."loan_id" = "loan"."loan_id" AND "{t}"."deleted_on" IS NULL'
-        for t in TABLE_ORDER
-        if t != "loan" and t in used
-    ]
+    joins = _joins_sql(used)
 
     # Fetch one extra row so we can tell the user the list was cut off.
     sql = (
-        f'SELECT {select_sql} FROM public."loan" AS "loan" {" ".join(joins)} '
+        f'SELECT {select_sql} FROM public."loan" AS "loan" {joins} '
         f'WHERE {" AND ".join(where)}'
         + (f' ORDER BY {", ".join(order_parts)}' if order_parts else "")
         + f" LIMIT {limit + 1}"
@@ -203,6 +222,47 @@ def build_query(request: Any) -> dict[str, Any]:
         "out_columns": out_columns,
         "types": [ftype for _, _, ftype in selected],
     }
+
+
+def build_count_query(request: Any) -> dict[str, Any]:
+    """Count loans, optionally broken down by up to 2 fields (group_by).
+
+    Counts DISTINCT loans, never joined rows: a loan with two borrowers still counts once.
+    Returns the same shape as build_query.
+    """
+    if not isinstance(request, dict):
+        raise QueryError("The request is empty.")
+    filters = request.get("filters") or []
+    group_by = request.get("group_by") or []
+    if not isinstance(filters, list) or len(filters) > 20:
+        raise QueryError("Too many filters (max 20).")
+    if not isinstance(group_by, list) or len(group_by) > 2:
+        raise QueryError("Too many group_by fields (max 2).")
+    limit = _check_limit(request.get("limit", DEFAULT_LIMIT))
+
+    used = {"loan"}
+    groups = [_resolve_field(g) for g in group_by]
+    used.update(t for t, _, _ in groups)
+    where, params = _where_clauses(filters, used)
+    joins = _joins_sql(used)
+    count_sql = 'COUNT(DISTINCT "loan"."loan_id") AS "loan_count"'
+    base = f'FROM public."loan" AS "loan" {joins} WHERE {" AND ".join(where)}'
+
+    if not groups:
+        return {"sql": f"SELECT {count_sql} {base}", "params": params, "limit": 1,
+                "out_columns": ["loan_count"], "types": ["number"]}
+
+    names = _output_names(groups)
+    select_sql = ", ".join(f'{_q(t, c)} AS "{names[i]}"' for i, (t, c, _) in enumerate(groups))
+    group_sql = ", ".join(_q(t, c) for t, c, _ in groups)
+    order_sql = ", ".join(f"{_q(t, c)} ASC NULLS LAST" for t, c, _ in groups)
+    # Biggest groups first. One extra group is fetched so we can say the list was cut off.
+    sql = (
+        f"SELECT {select_sql}, {count_sql} {base} GROUP BY {group_sql} "
+        f'ORDER BY "loan_count" DESC, {order_sql} LIMIT {limit + 1}'
+    )
+    return {"sql": sql, "params": params, "limit": limit,
+            "out_columns": [*names, "loan_count"], "types": [ftype for _, _, ftype in groups] + ["number"]}
 
 
 # ---- Run it ---------------------------------------------------------------------------------
@@ -241,16 +301,25 @@ def _clean_value(v: Any, ftype: str) -> Any:
     return v
 
 
-def query_loans(request: Any, run: Callable[[str, list[Any]], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
-    """Validate, run and tidy a loan query. `run(sql, params)` can be swapped out in tests."""
-    built = build_query(request)
-    rows = (run or _run_sql)(built["sql"], built["params"])
+def _tidy(built: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     truncated = len(rows) > built["limit"]
     out = [
         [_clean_value(r[c], built["types"][i]) for i, c in enumerate(built["out_columns"])]
         for r in rows[: built["limit"]]
     ]
     return {"columns": built["out_columns"], "rows": out, "truncated": truncated}
+
+
+def query_loans(request: Any, run: Callable[[str, list[Any]], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """Validate, run and tidy a loan query. `run(sql, params)` can be swapped out in tests."""
+    built = build_query(request)
+    return _tidy(built, (run or _run_sql)(built["sql"], built["params"]))
+
+
+def count_loans(request: Any, run: Callable[[str, list[Any]], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """Count loans (optionally per group). Same result shape as query_loans."""
+    built = build_count_query(request)
+    return _tidy(built, (run or _run_sql)(built["sql"], built["params"]))
 
 
 # ---- Reply blocks ---------------------------------------------------------------------------
@@ -319,6 +388,27 @@ TOOL_DEFINITION: dict[str, Any] = {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             },
             "required": ["columns"],
+        },
+    },
+}
+
+
+COUNT_TOOL_DEFINITION: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "count_loans",
+        "description": (
+            'Count loans. Use for "how many" questions. Optional filters (same fields and operators as query_loans). '
+            'Optional group_by (up to 2 fields) breaks the count down, e.g. group_by ["loan_property.state"] gives '
+            "loans per state. Each loan is counted once. Deleted loans are excluded. Never write SQL."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "filters": TOOL_DEFINITION["function"]["parameters"]["properties"]["filters"],
+                "group_by": {"type": "array", "items": {"type": "string", "enum": _ALL_FIELDS}, "maxItems": 2},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+            },
         },
     },
 }

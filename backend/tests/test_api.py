@@ -122,3 +122,52 @@ def test_model_failure_returns_502_without_details(monkeypatch):
     res = client.post("/api/chat", json={"message": "hi"})
     assert res.status_code == 502
     assert "secret" not in res.text
+
+
+def test_how_many_question_runs_count_loans_and_the_model_sees_the_number(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    args = {"filters": [{"field": "state", "op": "=", "value": "TX"}]}
+    replies = iter([tool_call("count_loans", args), {"role": "assistant", "content": "There are 2 loans in Texas."}])
+    seen = []
+    monkeypatch.setattr(llm, "call_groq", lambda messages: (seen.append(list(messages)), next(replies))[1])
+    sql_seen = []
+    monkeypatch.setattr("backend.tools.loans.query._run_sql", lambda sql, params: (sql_seen.append((sql, params)), [{"loan_count": 2}])[1])
+
+    blocks = client.post("/api/chat", json={"message": "how many loans in Texas"}).json()["blocks"]
+    assert blocks == [
+        {"type": "text", "text": "There are 2 loans in Texas."},
+        {"type": "table", "columns": ["loan_count"], "rows": [[2]]},
+    ]
+    assert json.loads(seen[1][-1]["content"])["rows"] == [[2]]  # the model is given the number to quote
+    assert "COUNT(DISTINCT" in sql_seen[0][0] and sql_seen[0][1] == ["TX"]
+
+
+def test_count_tool_is_offered_to_the_model():
+    names = [t["function"]["name"] for t in llm.TOOLS]
+    assert names == ["query_loans", "count_loans", "find_field"]
+
+
+def test_engine_sqlgen_routes_to_the_sql_generator(monkeypatch):
+    import backend.tools.sqlgen as sqlgen
+
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    monkeypatch.setattr(llm, "call_groq", lambda messages: pytest.fail("builder must not run"))
+    seen = {}
+
+    def fake_answer(text, history=None):
+        seen["text"], seen["history"] = text, history
+        return {"blocks": [{"type": "text", "text": "9 loans"}], "sql": "SELECT 1", "attempts": 1}
+
+    monkeypatch.setattr(sqlgen, "answer_question", fake_answer)
+    res = client.post("/api/chat", json={"messages": [{"role": "user", "text": "hi"}, {"role": "bot", "text": "yo"}, {"role": "user", "text": "how many loans?"}], "engine": "sqlgen"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["blocks"][0]["text"] == "9 loans" and body["engine"] == "sqlgen"
+    assert seen["text"] == "how many loans?" and len(seen["history"]) == 2
+
+
+def test_default_engine_is_the_builder(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    monkeypatch.setattr(llm, "call_groq", lambda messages: {"role": "assistant", "content": "builder answer"})
+    res = client.post("/api/chat", json={"message": "hello"})
+    assert res.json()["blocks"][0]["text"] == "builder answer"

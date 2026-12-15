@@ -13,22 +13,25 @@ from typing import Any
 import httpx
 
 from backend.tools import navigation_tool
+from backend.tools.loans import COUNT_TOOL_DEFINITION as COUNT_TOOL
 from backend.tools.loans import TOOL_DEFINITION as LOANS_TOOL
-from backend.tools.loans import error_blocks, query_loans, to_blocks
+from backend.tools.loans import count_loans, error_blocks, query_loans, to_blocks
 
 log = logging.getLogger(__name__)
 
 MAX_STEPS = 4
 MAX_HISTORY = 6  # earlier chat messages sent to the model as context
-TOOLS = [LOANS_TOOL, navigation_tool.TOOL_DEFINITION]
+TOOLS = [LOANS_TOOL, COUNT_TOOL, navigation_tool.TOOL_DEFINITION]
 
 SYSTEM_PROMPT = (
     "You are Tookie, an assistant for Toorak staff. "
-    "For questions about loans, call the query_loans tool (never write SQL). Use only fields the tool allows. "
+    "For questions that list loans, call the query_loans tool (never write SQL). Use only fields the tool allows. "
+    'For "how many" questions, call count_loans (not query_loans) and state the number from its result. '
+    "State values are two-letter codes (TX, FL, CO), so convert names like Texas to TX. "
     "For questions about where something is in the loan portal, or what a portal field or page means, "
     "call the find_field tool; then say in one short sentence what you found and ask if they want you to open it. "
     "After a tool returns, reply with one short sentence; the table or navigation card is shown to the user "
-    "separately, so do not repeat the rows or details. "
+    "separately, so do not repeat the rows or details (but do state a count's number). "
     "If a request is outside loan lookups and portal navigation, say briefly that you cannot help with that yet."
 )
 
@@ -62,6 +65,10 @@ def _run_tool(name: str, raw_args: str) -> tuple[str, list[dict[str, Any]]]:
             blocks = [b for b in to_blocks(result) if b["type"] == "table"]
             summary = {"columns": result["columns"], "row_count": len(result["rows"]), "truncated": result["truncated"]}
             return json.dumps(summary), blocks
+        if name == "count_loans":
+            result = count_loans(args)
+            blocks = [b for b in to_blocks(result) if b["type"] == "table"]
+            return json.dumps(result), blocks  # counts are tiny, so the model sees the numbers
         if name == "find_field":
             summary, blocks = navigation_tool.run(args)
             return json.dumps(summary), blocks

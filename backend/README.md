@@ -5,7 +5,8 @@ backend/
   main.py                     FastAPI app: /health, POST /api/chat
   llm.py                      Groq call + tool loop (OpenAI-compatible tool calling)
   tools/
-    loans/query.py            query_loans: read-only, allow-listed, parameterized (no model-written SQL)
+    loans/query.py            query_loans (list rows) and count_loans (counts, optional group_by): read-only,
+                              allow-listed, parameterized (no model-written SQL)
     navigation/               find_field: page/tab/field lookup (page_map.json)
     navigation_tool.py        model-facing wrapper for find_field -> "navigate" block
   samples/sample_replies.json canned replies for fake mode
@@ -38,9 +39,8 @@ python -m pytest
 The 7 database tests are skipped unless `DATABASE_URL` is set.
 
 ## Reply format
-`POST /api/chat` takes `{"message": "..."}` or `{"messages": [{"role","text"}, ...], "role": "..."}`
-and returns `{"blocks": [...]}`: `text`, `table`, `navigate` or `error` blocks.
-Errors also carry a top-level `message`.
+The request and the `blocks` response are defined in [`contracts/chat-api.md`](../contracts/chat-api.md),
+shared with the frontend. Change it there, in the back end and in the frontend together.
 
 ## For navigation work
 - `tools/navigation/find_field.py` and `page_map.json` do the lookup. `tools/navigation_tool.py` only wraps it for the model
@@ -52,6 +52,5 @@ Errors also carry a top-level `message`.
 - Try it without the model: `python -c "from backend.tools.navigation import find_field; print(find_field('General Waiver Request'))"`
 
 ## Known gaps
-- The frontend still uses mock replies; it needs to read the `blocks` format from `POST /api/chat`.
 - No knowledge base or actions yet.
 - The model has no per-field descriptions yet (e.g. it may search state "Texas" instead of "TX"), and Groq's free tier can return 429s.

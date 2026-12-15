@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from backend.tools.loans import QueryError, build_query, query_loans
+from backend.tools.loans import QueryError, build_count_query, build_query, count_loans, query_loans
 
 
 def refused(request, pattern: str) -> None:
@@ -101,6 +101,60 @@ def test_contains_escapes_like_wildcards():
     assert "ILIKE %s" in b["sql"]
 
 
+# ---- Counting: what gets built ----------------------------------------------------------------
+def test_count_counts_distinct_loans_not_joined_rows():
+    b = build_count_query({"filters": [{"field": "name", "op": "is_not_null"}]})
+    assert 'COUNT(DISTINCT "loan"."loan_id") AS "loan_count"' in b["sql"]
+    assert "GROUP BY" not in b["sql"]
+    assert 'LEFT JOIN public."loan_user"' in b["sql"] and '"loan_property"' not in b["sql"]
+    assert b["out_columns"] == ["loan_count"]
+
+
+def test_count_excludes_deleted_loans_and_parameterizes_values():
+    b = build_count_query({"filters": [{"field": "state", "op": "=", "value": "TX' OR '1'='1"}]})
+    assert '"loan"."deleted_on" IS NULL' in b["sql"]
+    assert b["params"] == ["TX' OR '1'='1"]
+    assert "OR '1'" not in b["sql"]
+
+
+def test_count_group_by_builds_group_order_and_extra_row():
+    b = build_count_query({"group_by": ["loan_property.state"], "limit": 5})
+    assert 'GROUP BY "loan_property"."state"' in b["sql"]
+    assert 'ORDER BY "loan_count" DESC, "loan_property"."state" ASC NULLS LAST' in b["sql"]
+    assert b["sql"].endswith("LIMIT 6")
+    assert b["out_columns"] == ["state", "loan_count"]
+
+
+def test_count_group_by_duplicate_names_get_a_table_prefix():
+    b = build_count_query({"group_by": ["loan.created_on", "loan_property.created_on"]})
+    assert b["out_columns"] == ["loan_created_on", "loan_property_created_on", "loan_count"]
+
+
+def test_count_requests_are_checked_like_any_other():
+    for bad, pattern in [
+        (None, "request is empty"),
+        ({"group_by": ["credit_score"]}, "isn't available"),
+        ({"group_by": ["loan_user.billing_email"]}, "isn't available"),
+        ({"group_by": ["state", "city", "servicer"]}, "Too many group_by"),
+        ({"group_by": "state"}, "Too many group_by"),
+        ({"filters": [{"field": "servicer", "op": ">", "value": "A"}]}, "can't be used"),
+        ({"filters": [{"field": "current_upb", "op": ">", "value": "5"}]}, "must be a number"),
+        ({"limit": 0}, "limit"),
+    ]:
+        with pytest.raises(QueryError, match=pattern):
+            build_count_query(bad)
+
+
+def test_count_loans_tidies_a_single_number_and_groups():
+    one = count_loans({}, run=lambda sql, params: [{"loan_count": 9}])
+    assert one == {"columns": ["loan_count"], "rows": [[9]], "truncated": False}
+    groups = count_loans(
+        {"group_by": ["state"], "limit": 1},
+        run=lambda sql, params: [{"state": "TX", "loan_count": 2}, {"state": "FL", "loan_count": 2}],
+    )
+    assert groups["rows"] == [["TX", 2]] and groups["truncated"] is True
+
+
 # ---- query_loans with a stand-in database ------------------------------------------------------
 def test_query_loans_tidies_values_and_flags_truncation():
     from datetime import datetime
@@ -178,3 +232,42 @@ def test_limit_cuts_the_list_and_says_so():
     r = query_loans({"columns": ["toorak_loan_id"], "limit": 3})
     assert len(r["rows"]) == 3
     assert r["truncated"] is True
+
+
+# ---- Counting: integration ----------------------------------------------------------------------
+@needs_db
+def test_count_all_live_loans():
+    assert count_loans({})["rows"] == [[9]]  # 10 exist, 1 is soft-deleted
+
+
+@needs_db
+def test_count_in_texas():
+    r = count_loans({"filters": [{"field": "state", "op": "=", "value": "TX"}]})
+    assert r["rows"] == [[2]]
+
+
+@needs_db
+def test_count_does_not_inflate_when_a_loan_has_several_borrowers():
+    # 11 joined rows but 9 distinct loans
+    r = count_loans({"filters": [{"field": "name", "op": "is_not_null"}]})
+    assert r["rows"] == [[9]]
+
+
+@needs_db
+def test_count_with_no_matches_is_zero_not_empty():
+    r = count_loans({"filters": [{"field": "state", "op": "=", "value": "ZZ"}]})
+    assert r["rows"] == [[0]]
+
+
+@needs_db
+def test_count_per_state_biggest_first():
+    r = count_loans({"group_by": ["state"]})
+    assert r["columns"] == ["state", "loan_count"]
+    assert r["rows"] == [["FL", 2], ["TX", 2], ["AZ", 1], ["CO", 1], ["GA", 1], ["OH", 1], ["WA", 1]]
+    assert sum(n for _, n in r["rows"]) == 9
+
+
+@needs_db
+def test_count_group_by_with_a_filter_across_tables():
+    r = count_loans({"group_by": ["loan_status"], "filters": [{"field": "state", "op": "=", "value": "TX"}]})
+    assert sum(n for _, n in r["rows"]) == 2
