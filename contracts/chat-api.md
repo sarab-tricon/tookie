@@ -1,0 +1,42 @@
+# Chat API contract
+
+The one format the back end sends and the frontend renders. If you change it, change this file, the back end and the
+frontend in the same pull request.
+
+## Request
+`POST /api/chat` (back end: `backend/main.py`, port 4400)
+
+```json
+{
+  "messages": [
+    { "role": "user", "text": "Show loans above 500k" },
+    { "role": "assistant", "text": "Found 3 loans." },
+    { "role": "user", "text": "Only Servicer A" }
+  ],
+  "role": "employee"
+}
+```
+Optional `engine`: `"builder"` (default) or `"sqlgen"` (experiment, see `docs/sqlgen-experiment.md`); a `sqlgen` reply also carries top-level `engine` and `sql` fields, which the frontend ignores.
+
+`messages` is the chat so far, newest last. The last item is the question being asked. (`{"message": "..."}` also works
+for a single question.)
+
+## Response
+```json
+{ "blocks": [ { "type": "text", "text": "..." }, { "type": "table", "columns": [], "rows": [] } ] }
+```
+`blocks` is an ordered list. The frontend renders each block as a card. A `text` block placed directly before a `table`
+or `navigate` block is shown as that card's caption.
+
+| type | fields | notes |
+|---|---|---|
+| `text` | `text`, optional `sources: [{ docName, section, lastUpdated }]` | `sources` is for knowledge-base answers (shown as source badges) |
+| `table` | `columns: string[]`, `rows: any[][]` | loan data; at most 200 rows |
+| `navigate` | `page`, `tab`, `field`, `meaning`, `link`; optional `doc_link`, `tab_selector`, `field_selector` | always ask-first: the UI asks before going anywhere |
+| `error` | `text`, optional `errorType: "not_found" \| "api_error"` | |
+
+## Errors
+Non-2xx responses use the same shape, plus a top-level `message`:
+```json
+{ "message": "The assistant is unavailable right now.", "blocks": [ { "type": "error", "text": "The assistant is unavailable right now." } ] }
+```

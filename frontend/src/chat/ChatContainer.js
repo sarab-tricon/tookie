@@ -6,7 +6,7 @@
 
 import { createMessageList } from './MessageList.js';
 import { createChatInput } from './ChatInput.js';
-import { sendChatMessage } from '../services/chatService.js';
+import { sendChatMessage, blocksToText } from '../services/chatService.js';
 
 export function createChatContainer({ variant = 'fullscreen', role = 'employee', onNavigate } = {}) {
   const container = document.createElement('section');
@@ -14,6 +14,35 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
 
   let messages = [];
   let thinking = false;
+
+  // Test switch: "builder" = structured query tools, "sqlgen" = model-written SQL (experiment). Remembered per browser.
+  const ENGINES = [
+    { id: 'builder', label: 'Builder' },
+    { id: 'sqlgen', label: 'SQL generator' },
+  ];
+  let engine = localStorage.getItem('tookie.engine') === 'sqlgen' ? 'sqlgen' : 'builder';
+  const engineToggle = document.createElement('div');
+  engineToggle.className = 'engine-toggle';
+  engineToggle.setAttribute('role', 'group');
+  engineToggle.setAttribute('aria-label', 'Answer engine');
+  engineToggle.innerHTML =
+    '<span class="engine-toggle-label">Engine</span>' +
+    ENGINES.map((e) => `<button type="button" class="engine-btn" data-engine="${e.id}">${e.label}</button>`).join('');
+  function renderEngine() {
+    engineToggle.querySelectorAll('.engine-btn').forEach((b) => {
+      const on = b.dataset.engine === engine;
+      b.classList.toggle('engine-btn--on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  engineToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('.engine-btn');
+    if (!btn) return;
+    engine = btn.dataset.engine;
+    localStorage.setItem('tookie.engine', engine);
+    renderEngine();
+  });
+  renderEngine();
 
   const messageList = createMessageList({
     onSuggestionClick: (query) => handleSend(query),
@@ -25,6 +54,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
   });
 
   container.appendChild(messageList.el);
+  container.appendChild(engineToggle);
   container.appendChild(chatInput.el);
 
   function render() {
@@ -38,7 +68,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
       .filter((m) => m.role === 'user' || m.role === 'bot')
       .map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
-        text: m.payload?.text || m.text || '',
+        text: m.role === 'user' ? m.text : blocksToText(m.blocks),
       }));
 
     messages = [...messages, { role: 'user', text }];
@@ -46,7 +76,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
     render();
 
     try {
-      const reply = await sendChatMessage(text, history, { role });
+      const reply = await sendChatMessage(text, history, { role, engine });
       messages = [...messages, reply];
     } catch (err) {
       messages = [...messages, { role: 'error', text: err.message || 'Something went wrong.' }];

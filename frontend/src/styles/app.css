@@ -368,6 +368,15 @@ body {
 }
 
 /* Reply Renderers */
+.reply-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: min(100%, 980px);
+}
+
 .reply-card {
   background: #ffffff;
   border: 1px solid #e3e6eb;
@@ -722,4 +731,37 @@ body {
   min-height: 0;
   max-width: none;
   padding: 0 12px;
+}
+
+/* Engine toggle (test switch above the input bar) */
+.engine-toggle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0 0;
+  font-size: 12px;
+}
+
+.engine-toggle-label {
+  color: #64748b;
+  font-weight: 600;
+  margin-right: 2px;
+}
+
+.engine-btn {
+  font: inherit;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+}
+
+.engine-btn--on {
+  background: #1f5eff;
+  border-color: #1f5eff;
+  color: #ffffff;
 }

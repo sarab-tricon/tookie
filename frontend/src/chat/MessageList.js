@@ -1,6 +1,6 @@
 /**
  * Reusable message list component.
- * Dispatches bot message payloads to modular reply renderers.
+ * Renders each bot reply's blocks (text, table, navigate, error) with modular reply renderers.
  */
 
 import { esc } from './renderers/htmlEscape.js';
@@ -12,25 +12,43 @@ import { renderError } from './renderers/ErrorRenderer.js';
 const ICON_URL = new URL('../../public/tookie-icon.png', import.meta.url).href;
 
 const SUGGESTIONS = [
-  'What is the DSCR formula?',
-  'Show loans with open conditions',
-  'Where is the condition due date?',
-  'Unknown policy: parental leave',
+  'Show loans with current UPB above 500,000',
+  'Which loans are in Texas? Show city too',
+  'Where is the General Waiver Request field?',
+  'What does funding date mean?',
 ];
 
-function renderPayload(payload, handlers) {
-  switch (payload?.type) {
-    case 'text_with_sources':
-      return renderTextWithSources(payload);
+/** Renders one reply block. `caption` is a preceding text block folded into the card. */
+function renderBlock(block, caption, handlers) {
+  switch (block.type) {
     case 'table':
-      return renderTable(payload);
-    case 'navigation':
-      return renderNavigationCard(payload, handlers);
+      return renderTable({ text: caption, columns: block.columns, rows: block.rows });
+    case 'navigate':
+      return renderNavigationCard({ text: caption, navigation: block }, handlers);
     case 'error':
-      return renderError(payload);
+      return renderError({ message: block.text, errorType: block.errorType });
     default:
-      return renderTextWithSources({ text: payload?.text || '' });
+      return renderTextWithSources({ text: block.text || '', sources: block.sources });
   }
+}
+
+/**
+ * Renders a reply's blocks as a stack of cards. A text block directly before a table or
+ * navigate block becomes that card's caption instead of a separate card.
+ */
+function renderBlocks(blocks, handlers) {
+  const stack = document.createElement('div');
+  stack.className = 'reply-blocks';
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    const next = blocks[i + 1];
+    const folds = block.type === 'text' && !block.sources?.length && (next?.type === 'table' || next?.type === 'navigate');
+    if (folds) continue; // shown as the caption of the next block
+    const prev = blocks[i - 1];
+    const caption = (block.type === 'table' || block.type === 'navigate') && prev?.type === 'text' && !prev.sources?.length ? prev.text : '';
+    stack.appendChild(renderBlock(block, caption, handlers));
+  }
+  return stack;
 }
 
 export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
@@ -92,11 +110,11 @@ export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
       avatar.innerHTML = `<img src="${ICON_URL}" alt="Tookie">`;
       row.appendChild(avatar);
 
-      const payload = m.payload || (m.role === 'error'
-        ? { type: 'error', errorType: 'api_error', message: m.text }
-        : { type: 'text_with_sources', text: m.text || '' });
+      const blocks = Array.isArray(m.blocks) && m.blocks.length
+        ? m.blocks
+        : [{ type: 'error', text: m.text || 'Something went wrong.' }];
 
-      row.appendChild(renderPayload(payload, { onNavigate }));
+      row.appendChild(renderBlocks(blocks, { onNavigate }));
       el.appendChild(row);
     }
 
