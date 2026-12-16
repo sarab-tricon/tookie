@@ -1,7 +1,7 @@
 """The data-engine interface: one way to answer a data question, with swappable implementations.
 
 Engines: "builder" (typed tools, the model never writes SQL), "sqlgen" (model-written SQL, validated),
-and later "hybrid". Each takes the question plus earlier chat and returns reply blocks and metadata,
+and "hybrid" (builder first, sqlgen when the builder cannot answer). Each takes the question plus earlier chat and returns reply blocks and metadata,
 so engines can be compared on the same questions.
 """
 
@@ -40,4 +40,8 @@ def get_engine(name: str | None) -> DataEngine:
         from .sql_engine import SqlEngine
 
         return SqlEngine()
+    if key == "hybrid":
+        from .hybrid_engine import HybridEngine
+
+        return HybridEngine()
     raise UnknownEngine(f'Unknown engine "{name}".')

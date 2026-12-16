@@ -13,8 +13,15 @@ from typing import Any
 
 import httpx
 
+# Running token totals, read by the eval harness (reset with reset_usage()).
+usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+
 MAX_RETRIES = 3  # extra tries after a 429
 MAX_WAIT_S = 30
+
+
+def reset_usage() -> None:
+    usage.update(calls=0, prompt_tokens=0, completion_tokens=0)
 
 
 def enabled() -> bool:
@@ -58,4 +65,9 @@ def complete(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None 
         break
     if res.status_code != 200:
         raise RuntimeError(f"Groq {res.status_code}: {res.text[:300]}")
-    return res.json()["choices"][0]["message"]
+    body = res.json()
+    u = body.get("usage") or {}
+    usage["calls"] += 1
+    usage["prompt_tokens"] += u.get("prompt_tokens", 0)
+    usage["completion_tokens"] += u.get("completion_tokens", 0)
+    return body["choices"][0]["message"]

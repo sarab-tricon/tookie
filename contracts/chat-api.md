@@ -18,7 +18,7 @@ frontend in the same pull request.
 ```
 Optional `session_id`: copy it from the previous reply and the server remembers the chat (including which filters the last answer used), so follow-ups like "now only Florida" work. With a known `session_id` the server's memory is used and `messages` earlier than the last item are ignored. Without one, `messages` is used as before and a new `session_id` is returned.
 
-Optional `engine`: `"builder"` (default) or `"sqlgen"` (model-written SQL, see `docs/sqlgen-test.md`). An unknown engine is a 400.
+Optional `engine`: `"builder"` (default), `"sqlgen"` (model-written SQL, see `docs/sqlgen-test.md`) or `"hybrid"` (builder first, sqlgen when the builder has no table; `meta.route` says which answered). An unknown engine is a 400.
 Engines live in `backend/data/` (interface: `engine.py`). Every reply from a model-backed engine carries `meta`, e.g. `{"engine": "sqlgen", "sql": "...", "attempts": 1}`; the frontend ignores it for now. A `sqlgen` reply also keeps the older top-level `engine` and `sql` fields.
 
 `messages` is the chat so far, newest last. The last item is the question being asked. (`{"message": "..."}` also works

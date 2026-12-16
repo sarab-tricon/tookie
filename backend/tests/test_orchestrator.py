@@ -133,3 +133,12 @@ def test_ask_data_without_a_question_falls_back_to_the_users_words(monkeypatch):
     monkeypatch.setattr(llm_client, "complete", lambda messages, tools=None: tool_call("ask_data", {}))
     reply = router.respond("how many loans", [], Spy())
     assert asked == ["how many loans"] and reply.blocks[0]["text"] == "done"
+
+
+def test_token_usage_is_counted(monkeypatch, groq):
+    body = {"choices": [{"message": {"role": "assistant", "content": "hi"}}], "usage": {"prompt_tokens": 120, "completion_tokens": 8}}
+    monkeypatch.setattr(llm_client, "call_groq", lambda m, t=None: resp(200, body))
+    llm_client.reset_usage()
+    llm_client.complete([])
+    llm_client.complete([])
+    assert llm_client.usage == {"calls": 2, "prompt_tokens": 240, "completion_tokens": 16}
