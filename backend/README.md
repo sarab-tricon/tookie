@@ -8,8 +8,9 @@ backend/
                               router.py (model picks ask_data -> data engine, or find_field)
   data/                       DataEngine interface (engine.py); builder_engine.py (query_loans/count_loans loop),
                               sql_engine.py (sqlgen); chosen by the request's "engine"
+  data/semantic/model.yaml    semantic layer: tables, columns, meanings, joins, metrics, synonyms (= the allow-list)
   tools/
-    loans/query.py            query_loans (list rows) and count_loans (counts, optional group_by): read-only,
+    loans/query.py            query_loans (list rows), count_loans (counts, optional group_by) and aggregate_loans (sum/avg/min/max): read-only,
                               allow-listed, parameterized (no model-written SQL)
     navigation/               find_field: page/tab/field lookup (page_map.json)
     sqlgen/                   model-written SQL: validator, generator, read-only runner

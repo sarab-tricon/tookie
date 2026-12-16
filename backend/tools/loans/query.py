@@ -4,8 +4,8 @@ Input:  {"columns": [...], "filters": [{"field", "op", "value"}], "sort": [{"fie
 Output: {"columns", "rows", "truncated"}  ->  to_blocks() turns it into reply blocks.
 
 Fields are "table.column" or just "column" (an unqualified name means the first table
-that has it, in the order loan, loan_property, loan_user).
-Everything comes from the allow-list below. Anything else is refused.
+that has it, in the order of the semantic model: loan, loan_property, loan_user).
+Everything comes from the semantic model (backend/data/semantic/model.yaml). Anything else is refused.
 Soft-deleted rows are always excluded. Related tables are joined on loan_id.
 """
 
@@ -19,30 +19,17 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Callable
 
+from backend.data import semantic
+
 log = logging.getLogger(__name__)
 
-# ---- Allow-list (blocked columns are simply not listed) -------------------------------------
-SCHEMA: dict[str, dict[str, str]] = {
-    "loan": {
-        "loan_id": "number", "primary_loan_id": "string", "toorak_loan_id": "string", "loan_type": "string",
-        "loan_status": "string", "purchased_date": "date", "current_upb": "number", "originator_name": "string",
-        "seller_name": "string", "loan_structure": "string", "loan_purpose": "string", "toorak_product": "string",
-        "funding_channel": "string", "servicer": "string", "servicer_loan_number": "string",
-        "delinquency_status": "string", "boarded_at_servicer": "string", "source": "string",
-        "created_on": "date", "updated_on": "date",
-    },
-    "loan_property": {
-        "loan_property_id": "number", "loan_id": "number", "property_address": "string",
-        "property_address_display": "string", "city": "string", "state": "string", "postal_code": "string",
-        "property_type": "string", "loan_property_order": "number", "created_on": "date", "updated_on": "date",
-    },
-    "loan_user": {
-        "loan_user_id": "number", "loan_id": "number", "party_id": "string", "name": "string",
-        "first_name": "string", "last_name": "string", "entity_name": "string", "loan_user_type": "string",
-        "is_primary": "boolean", "borrowing_type": "string", "created_on": "date", "updated_on": "date",
-    },
-}
-TABLE_ORDER = ["loan", "loan_property", "loan_user"]  # "loan" is always the base table
+# ---- Allow-list: comes from the semantic model (backend/data/semantic/model.yaml) -------------
+# Blocked columns are simply not in the model.
+_MODEL = semantic.load()
+SCHEMA: dict[str, dict[str, str]] = _MODEL.schema
+TABLE_ORDER = _MODEL.table_order  # "loan" is always the base table
+AGGREGATABLE = set(_MODEL.aggregatable)  # "table.column" fields that SUM/AVG/MIN/MAX may be applied to
+AGG_FUNCS = {"sum": "SUM", "avg": "AVG", "min": "MIN", "max": "MAX"}
 
 OPS_BY_TYPE: dict[str, list[str]] = {
     "number": ["=", "!=", ">", ">=", "<", "<=", "in", "is_null", "is_not_null"],
@@ -265,6 +252,67 @@ def build_count_query(request: Any) -> dict[str, Any]:
             "out_columns": [*names, "loan_count"], "types": [ftype for _, _, ftype in groups] + ["number"]}
 
 
+def build_aggregate_query(request: Any) -> dict[str, Any]:
+    """SUM / AVG / MIN / MAX of loan amounts, optionally per group (up to 2 fields), plus the loan count.
+
+    Each loan counts once per group however many properties or borrowers it has: the measures are
+    taken from a DISTINCT (loan, group values, measures) subquery, so joins cannot inflate a sum.
+    Same return shape as build_query.
+    """
+    if not isinstance(request, dict):
+        raise QueryError("The request is empty.")
+    metrics = request.get("metrics")
+    filters = request.get("filters") or []
+    group_by = request.get("group_by") or []
+    if not isinstance(metrics, list) or not 1 <= len(metrics) <= 3:
+        raise QueryError("Choose 1 to 3 metrics, e.g. sum of current_upb.")
+    if not isinstance(filters, list) or len(filters) > 20:
+        raise QueryError("Too many filters (max 20).")
+    if not isinstance(group_by, list) or len(group_by) > 2:
+        raise QueryError("Too many group_by fields (max 2).")
+    limit = _check_limit(request.get("limit", DEFAULT_LIMIT))
+
+    used = {"loan"}
+    measures: list[tuple[str, str, str]] = []  # (function name, table, column)
+    for m in metrics:
+        if not isinstance(m, dict) or str(m.get("fn")).lower() not in AGG_FUNCS:
+            raise QueryError(f'A metric needs "fn" (one of {", ".join(AGG_FUNCS)}) and "field".')
+        table, column, _ = _resolve_field(m.get("field"))
+        if f"{table}.{column}" not in AGGREGATABLE:
+            raise QueryError(f'"{column}" can\'t be summed or averaged. Amounts available: '
+                             f'{", ".join(sorted(AGGREGATABLE))}.')
+        measures.append((str(m["fn"]).lower(), table, column))
+    metric_names = [f"{fn}_{c}" for fn, _, c in measures]
+    if len(set(metric_names)) != len(metric_names):
+        raise QueryError("The same metric was asked for twice.")
+
+    groups = [_resolve_field(g) for g in group_by]
+    used.update(t for t, _, _ in groups)
+    where, params = _where_clauses(filters, used)
+    joins = _joins_sql(used)
+
+    inner_cols = ['"loan"."loan_id" AS "_loan"']
+    inner_cols += [f'{_q(t, c)} AS "g{i}"' for i, (t, c, _) in enumerate(groups)]
+    inner_cols += [f'{_q(t, c)} AS "m{i}"' for i, (_, t, c) in enumerate(measures)]
+    inner = (f'SELECT DISTINCT {", ".join(inner_cols)} FROM public."loan" AS "loan" {joins} '
+             f'WHERE {" AND ".join(where)}')
+
+    group_names = _output_names(groups)
+    out = [f'"g{i}" AS "{n}"' for i, n in enumerate(group_names)]
+    for i, (fn, _, _) in enumerate(measures):
+        expr = f'{AGG_FUNCS[fn]}("m{i}")'
+        out.append(f'ROUND({expr}::numeric, 2) AS "{metric_names[i]}"' if fn == "avg" else f'{expr} AS "{metric_names[i]}"')
+    out.append('COUNT(*) AS "loan_count"')
+    tail = ""
+    if groups:
+        group_sql = ", ".join(f'"g{i}"' for i in range(len(groups)))
+        tail = f' GROUP BY {group_sql} ORDER BY "{metric_names[0]}" DESC NULLS LAST, {group_sql}'
+    sql = f'SELECT {", ".join(out)} FROM ({inner}) AS "t"{tail} LIMIT {limit + 1}'
+    return {"sql": sql, "params": params, "limit": limit if groups else 1,
+            "out_columns": [*group_names, *metric_names, "loan_count"],
+            "types": [ftype for _, _, ftype in groups] + ["number"] * (len(measures) + 1)}
+
+
 # ---- Run it ---------------------------------------------------------------------------------
 _pool = None
 
@@ -322,6 +370,12 @@ def count_loans(request: Any, run: Callable[[str, list[Any]], list[dict[str, Any
     return _tidy(built, (run or _run_sql)(built["sql"], built["params"]))
 
 
+def aggregate_loans(request: Any, run: Callable[[str, list[Any]], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """Sums / averages (optionally per group). Same result shape as query_loans."""
+    built = build_aggregate_query(request)
+    return _tidy(built, (run or _run_sql)(built["sql"], built["params"]))
+
+
 # ---- Reply blocks ---------------------------------------------------------------------------
 def to_blocks(result: dict[str, Any]) -> list[dict[str, Any]]:
     if not result["rows"]:
@@ -353,7 +407,8 @@ TOOL_DEFINITION: dict[str, Any] = {
             'Read loan records. Choose columns, optional filters, sort and limit. Fields are "table.column". '
             "Tables: loan (base), loan_property (city, state...), loan_user (borrowers; loan_user_type PB = "
             "primary borrower, CB co-borrower, CG guarantor). "
-            "Related tables join automatically on loan_id. Deleted loans are always excluded. Never write SQL."
+            "Related tables join automatically on loan_id. Deleted loans are always excluded. Never write SQL.\n"
+            "Field meanings:\n" + _MODEL.glossary()
         ),
         "parameters": {
             "type": "object",
@@ -409,6 +464,42 @@ COUNT_TOOL_DEFINITION: dict[str, Any] = {
                 "group_by": {"type": "array", "items": {"type": "string", "enum": _ALL_FIELDS}, "maxItems": 2},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             },
+        },
+    },
+}
+
+
+AGGREGATE_TOOL_DEFINITION: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "aggregate_loans",
+        "description": (
+            "Totals and averages of loan amounts (sum, avg, min, max), optionally per group, plus the loan count. "
+            'Use for "total", "average", "highest", "lowest" questions, e.g. average current_upb per state. '
+            "Filters work as in query_loans. Each loan is counted once. Amounts available: "
+            + ", ".join(sorted(AGGREGATABLE)) + ". Never write SQL."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "metrics": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "fn": {"type": "string", "enum": list(AGG_FUNCS)},
+                            "field": {"type": "string", "enum": sorted(AGGREGATABLE)},
+                        },
+                        "required": ["fn", "field"],
+                    },
+                },
+                "filters": TOOL_DEFINITION["function"]["parameters"]["properties"]["filters"],
+                "group_by": {"type": "array", "items": {"type": "string", "enum": _ALL_FIELDS}, "maxItems": 2},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+            },
+            "required": ["metrics"],
         },
     },
 }

@@ -6,20 +6,22 @@ import json
 from typing import Any
 
 from backend.orchestrator import llm_client
+from backend.tools.loans import AGGREGATE_TOOL_DEFINITION as AGGREGATE_TOOL
 from backend.tools.loans import COUNT_TOOL_DEFINITION as COUNT_TOOL
 from backend.tools.loans import TOOL_DEFINITION as LOANS_TOOL
-from backend.tools.loans import count_loans, error_blocks, query_loans, to_blocks
+from backend.tools.loans import aggregate_loans, count_loans, error_blocks, query_loans, to_blocks
 
 from .engine import EngineReply
 
 MAX_STEPS = 4
 MAX_HISTORY = 6
-TOOLS = [LOANS_TOOL, COUNT_TOOL]
+TOOLS = [LOANS_TOOL, COUNT_TOOL, AGGREGATE_TOOL]
 
 SYSTEM_PROMPT = (
     "You answer questions about Toorak loans. "
     "For questions that list loans, call the query_loans tool (never write SQL). Use only fields the tool allows. "
     'For "how many" questions, call count_loans (not query_loans) and state the number from its result. '
+    'For "total", "average", "highest" or "lowest" amounts, call aggregate_loans and state the numbers from its result. '
     "State values are two-letter codes (TX, FL, CO), so convert names like Texas to TX. "
     "Earlier assistant messages may end with a [context: ...] note about what was run; use it to understand "
     "follow-ups, but never repeat it. "
@@ -40,6 +42,10 @@ def _run_tool(name: str, raw_args: str) -> tuple[str, list[dict[str, Any]]]:
             blocks = [b for b in to_blocks(result) if b["type"] == "table"]
             summary = {"columns": result["columns"], "row_count": len(result["rows"]), "truncated": result["truncated"]}
             return json.dumps(summary), blocks
+        if name == "aggregate_loans":
+            result = aggregate_loans(args)
+            blocks = [b for b in to_blocks(result) if b["type"] == "table"]
+            return json.dumps(result), blocks  # a handful of numbers, so the model sees them to quote
         if name == "count_loans":
             result = count_loans(args)
             blocks = [b for b in to_blocks(result) if b["type"] == "table"]

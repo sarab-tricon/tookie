@@ -148,7 +148,7 @@ def test_how_many_question_runs_count_loans_and_the_model_sees_the_number(monkey
 
 
 def test_count_tool_is_offered_to_the_model():
-    assert [t["function"]["name"] for t in builder_engine.TOOLS] == ["query_loans", "count_loans"]
+    assert [t["function"]["name"] for t in builder_engine.TOOLS] == ["query_loans", "count_loans", "aggregate_loans"]
     assert [t["function"]["name"] for t in router.TOOLS] == ["ask_data", "find_field"]  # the router offers one data tool
 
 
