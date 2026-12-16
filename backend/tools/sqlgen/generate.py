@@ -2,43 +2,20 @@
 
 from __future__ import annotations
 
-import os
 import re
-import time
 from typing import Any, Callable
 
-import httpx
-
-from backend.tools.loans.query import SCHEMA
+from backend.data import semantic
+from backend.orchestrator import llm_client
 
 from .validate import MAX_ROWS, SqlRejected, validate_and_rewrite
 
 MAX_ATTEMPTS = 3  # first try + 2 corrections
 
-COLUMN_NOTES = {
-    "loan.toorak_loan_id": "business loan id like 'L-1001' (show this to users, not loan_id)",
-    "loan.loan_id": "internal integer key; joins to loan_property.loan_id and loan_user.loan_id",
-    "loan.loan_type": "e.g. 'DSCR', 'Bridge'",
-    "loan.loan_status": "e.g. 'Funded', 'Pending'",
-    "loan.delinquency_status": "e.g. 'Current', '30 days', '60 days'",
-    "loan.source": "'TC' or 'DW'",
-    "loan.current_upb": "current unpaid principal balance, dollars",
-    "loan_property.state": "two-letter code only: 'TX', 'FL' (convert state names; never map codes to names)",
-    "loan_property.property_type": "e.g. 'SFR', 'Condo', '2-4 Unit', 'Multifamily'",
-    "loan_user.loan_user_type": "'PB' primary borrower, 'CB' co-borrower, 'SB' secondary borrower, 'CG' guarantor",
-}
-
 
 def schema_prompt() -> str:
-    lines = []
-    for table, cols in SCHEMA.items():
-        lines.append(f"TABLE {table} (")
-        for col, ftype in cols.items():
-            note = COLUMN_NOTES.get(f"{table}.{col}")
-            lines.append(f"  {col} {ftype}" + (f"  -- {note}" if note else ""))
-        lines.append(")")
-    lines.append("JOINS: loan_property.loan_id = loan.loan_id ; loan_user.loan_id = loan.loan_id")
-    return "\n".join(lines)
+    """Tables, meanings, joins, metrics and wording hints, from the semantic model (backend/data/semantic/model.yaml)."""
+    return semantic.load().schema_prompt()
 
 
 SQL_SYSTEM = (
@@ -46,7 +23,10 @@ SQL_SYSTEM = (
     "Use ONLY these tables and columns:\n{schema}\n\n"
     "Rules: one SELECT only; no SELECT * (list columns); do not filter on deleted rows (handled for you); "
     f"always add a LIMIT (max {MAX_ROWS}); prefer toorak_loan_id over loan_id for display; "
-    "use ILIKE for text matching; count loans with COUNT(DISTINCT loan.loan_id) when you join. "
+    "use ILIKE for text matching; count loans with COUNT(DISTINCT loan.loan_id) when you join; "
+    "a loan can have several properties and borrowers, so never SUM or AVG a loan amount over a join directly: "
+    "aggregate over a subquery of DISTINCT loans (or avoid the join). "
+    "Use the METRICS and WORDING lines above for business terms. "
     "If the question cannot be answered from these tables, reply exactly: CANNOT_ANSWER\n"
     "Reply with the SQL only, no explanation and no markdown fences."
 )
@@ -58,23 +38,7 @@ ANSWER_SYSTEM = (
 
 
 def _groq(messages: list[dict[str, str]]) -> str:
-    base_url = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
-    model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-    for attempt in range(4):
-        res = httpx.post(
-            f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
-            json={"model": model, "messages": messages, "temperature": 0},
-            timeout=60,
-        )
-        if res.status_code == 429 and attempt < 3:  # free-tier rate limit: wait as long as Groq asks, then retry
-            wait = re.search(r"try again in ([\d.]+)s", res.text)
-            time.sleep(min(float(wait.group(1)) + 1 if wait else 5, 30))
-            continue
-        break
-    if res.status_code != 200:
-        raise RuntimeError(f"Groq {res.status_code}: {res.text[:300]}")
-    return (res.json()["choices"][0]["message"]["content"] or "").strip()
+    return (llm_client.complete(messages).get("content") or "").strip()
 
 
 def _strip_fences(text: str) -> str:

@@ -1,0 +1,225 @@
+# Eval questions. Each has:
+#   id, category (simple|filter|aggregate|join|trend|multi_step|follow_up), question,
+#   gold_sql  (read-only SQL on the real schema; must exclude soft-deleted rows; no % characters),
+#   loose     (optional, true = the engine may return extra columns, e.g. a city next to the loan id),
+#   after     (optional, id of a question asked first in the same conversation, for follow-ups).
+# Gold results are computed from the database at run time, so the set keeps working if the data changes.
+
+questions:
+  # ---- simple ----
+  - id: simple-01
+    category: simple
+    question: List all loans with their loan type and status.
+    gold_sql: SELECT toorak_loan_id, loan_type, loan_status FROM loan WHERE deleted_on IS NULL
+  - id: simple-02
+    category: simple
+    question: What is the current UPB of loan L-1003?
+    gold_sql: SELECT current_upb FROM loan WHERE deleted_on IS NULL AND toorak_loan_id = 'L-1003'
+    loose: true
+  - id: simple-03
+    category: simple
+    question: Which servicer handles loan L-1006?
+    gold_sql: SELECT servicer FROM loan WHERE deleted_on IS NULL AND toorak_loan_id = 'L-1006'
+    loose: true
+  - id: simple-04
+    category: simple
+    question: Show the 3 loans with the highest current UPB.
+    gold_sql: SELECT toorak_loan_id, current_upb FROM loan WHERE deleted_on IS NULL ORDER BY current_upb DESC LIMIT 3
+    loose: true
+
+  # ---- filter ----
+  - id: filter-01
+    category: filter
+    question: Loans in Texas with their cities.
+    gold_sql: >
+      SELECT l.toorak_loan_id, p.city FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND p.state = 'TX'
+    loose: true
+  - id: filter-02
+    category: filter
+    question: Which funded DSCR loans do we have?
+    gold_sql: SELECT toorak_loan_id FROM loan WHERE deleted_on IS NULL AND loan_type = 'DSCR' AND loan_status = 'Funded'
+    loose: true
+  - id: filter-03
+    category: filter
+    question: Show loans with current UPB above 500,000.
+    gold_sql: SELECT toorak_loan_id FROM loan WHERE deleted_on IS NULL AND current_upb > 500000
+    loose: true
+  - id: filter-04
+    category: filter
+    question: Which loans are not current on payments?
+    gold_sql: SELECT toorak_loan_id FROM loan WHERE deleted_on IS NULL AND delinquency_status <> 'Current'
+    loose: true
+  - id: filter-05
+    category: filter
+    question: Which loans are secured by a condo?
+    gold_sql: >
+      SELECT l.toorak_loan_id FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND p.property_type = 'Condo'
+    loose: true
+  - id: filter-06
+    category: filter
+    question: Which Servicer A loans were purchased in 2025?
+    gold_sql: >
+      SELECT toorak_loan_id FROM loan WHERE deleted_on IS NULL AND servicer = 'Servicer A'
+      AND purchased_date >= '2025-01-01' AND purchased_date < '2026-01-01'
+    loose: true
+  - id: filter-07
+    category: filter
+    question: Loans in Florida or Texas.
+    gold_sql: >
+      SELECT l.toorak_loan_id FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND p.state IN ('FL', 'TX')
+    loose: true
+  - id: filter-08
+    category: filter
+    question: Show loans originated by Originator Two.
+    gold_sql: SELECT toorak_loan_id FROM loan WHERE deleted_on IS NULL AND originator_name = 'Originator Two'
+    loose: true
+
+  # ---- aggregate ----
+  - id: agg-01
+    category: aggregate
+    question: How many loans are there?
+    gold_sql: SELECT COUNT(*) FROM loan WHERE deleted_on IS NULL
+  - id: agg-02
+    category: aggregate
+    question: How many Bridge loans are there?
+    gold_sql: SELECT COUNT(*) FROM loan WHERE deleted_on IS NULL AND loan_type = 'Bridge'
+  - id: agg-03
+    category: aggregate
+    question: What is the total current UPB across all loans?
+    gold_sql: SELECT SUM(current_upb) FROM loan WHERE deleted_on IS NULL
+  - id: agg-04
+    category: aggregate
+    question: What is the average current UPB of DSCR loans?
+    gold_sql: SELECT ROUND(AVG(current_upb), 2) FROM loan WHERE deleted_on IS NULL AND loan_type = 'DSCR'
+  - id: agg-05
+    category: aggregate
+    question: How many loans are there in each state?
+    gold_sql: >
+      SELECT p.state, COUNT(DISTINCT l.loan_id) FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL GROUP BY p.state
+  - id: agg-06
+    category: aggregate
+    question: What is the total current UPB per servicer?
+    gold_sql: SELECT servicer, SUM(current_upb) FROM loan WHERE deleted_on IS NULL GROUP BY servicer
+  - id: agg-07
+    category: aggregate
+    question: What are the highest and lowest current UPB?
+    gold_sql: SELECT MAX(current_upb), MIN(current_upb) FROM loan WHERE deleted_on IS NULL
+  - id: agg-08
+    category: aggregate
+    question: How many loans are there for each loan type and status?
+    gold_sql: SELECT loan_type, loan_status, COUNT(*) FROM loan WHERE deleted_on IS NULL GROUP BY loan_type, loan_status
+
+  # ---- join (several tables) ----
+  - id: join-01
+    category: join
+    question: Who are the primary borrowers on loans in Texas?
+    gold_sql: >
+      SELECT l.toorak_loan_id, u.name FROM loan l
+      JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      JOIN loan_user u ON u.loan_id = l.loan_id AND u.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND p.state = 'TX' AND u.loan_user_type = 'PB'
+    loose: true
+  - id: join-02
+    category: join
+    question: Which loans have more than one borrower?
+    gold_sql: >
+      SELECT l.toorak_loan_id FROM loan l JOIN loan_user u ON u.loan_id = l.loan_id AND u.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL GROUP BY l.toorak_loan_id HAVING COUNT(*) > 1
+    loose: true
+  - id: join-03
+    category: join
+    question: For funded loans, show the city and the primary borrower's name.
+    gold_sql: >
+      SELECT l.toorak_loan_id, p.city, u.name FROM loan l
+      JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      JOIN loan_user u ON u.loan_id = l.loan_id AND u.deleted_on IS NULL AND u.loan_user_type = 'PB'
+      WHERE l.deleted_on IS NULL AND l.loan_status = 'Funded'
+    loose: true
+  - id: join-04
+    category: join
+    question: How many loans are there for each property type?
+    gold_sql: >
+      SELECT p.property_type, COUNT(DISTINCT l.loan_id) FROM loan l
+      JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL GROUP BY p.property_type
+  - id: join-05
+    category: join
+    question: Which loans have a guarantor?
+    gold_sql: >
+      SELECT DISTINCT l.toorak_loan_id FROM loan l JOIN loan_user u ON u.loan_id = l.loan_id AND u.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND u.loan_user_type = 'CG'
+    loose: true
+
+  # ---- trend (over time) ----
+  - id: trend-01
+    category: trend
+    question: How many loans were purchased in each year?
+    gold_sql: >
+      SELECT EXTRACT(YEAR FROM purchased_date)::int, COUNT(*) FROM loan WHERE deleted_on IS NULL
+      GROUP BY EXTRACT(YEAR FROM purchased_date)
+  - id: trend-02
+    category: trend
+    question: What was the total UPB of loans purchased in each year?
+    gold_sql: >
+      SELECT EXTRACT(YEAR FROM purchased_date)::int, SUM(current_upb) FROM loan WHERE deleted_on IS NULL
+      GROUP BY EXTRACT(YEAR FROM purchased_date)
+  - id: trend-03
+    category: trend
+    question: How many more loans were purchased in 2025 than in 2026?
+    gold_sql: >
+      SELECT COUNT(*) FILTER (WHERE purchased_date >= '2025-01-01' AND purchased_date < '2026-01-01')
+           - COUNT(*) FILTER (WHERE purchased_date >= '2026-01-01' AND purchased_date < '2027-01-01')
+      FROM loan WHERE deleted_on IS NULL
+
+  # ---- multi-step reasoning ----
+  - id: multi-01
+    category: multi_step
+    question: Which state has the highest total current UPB?
+    gold_sql: >
+      SELECT state FROM (SELECT p.state, SUM(l.current_upb) s FROM loan l
+      JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL GROUP BY p.state ORDER BY s DESC LIMIT 1) t
+    loose: true
+  - id: multi-02
+    category: multi_step
+    question: Which servicer has the most loans that are not current, and how many?
+    gold_sql: >
+      SELECT servicer, COUNT(*) FROM loan WHERE deleted_on IS NULL AND delinquency_status <> 'Current'
+      GROUP BY servicer ORDER BY COUNT(*) DESC LIMIT 1
+  - id: multi-03
+    category: multi_step
+    question: Among loans above 400,000, how many are there in each state?
+    gold_sql: >
+      SELECT p.state, COUNT(DISTINCT l.loan_id) FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND l.current_upb > 400000 GROUP BY p.state
+  - id: multi-04
+    category: multi_step
+    question: Compare the average current UPB of funded loans with pending loans.
+    gold_sql: SELECT loan_status, ROUND(AVG(current_upb), 2) FROM loan WHERE deleted_on IS NULL GROUP BY loan_status
+
+  # ---- follow-ups (the earlier question is asked first, in the same conversation) ----
+  - id: follow-01
+    category: follow_up
+    after: filter-01
+    question: Now only the DSCR ones.
+    gold_sql: >
+      SELECT l.toorak_loan_id, p.city FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND p.state = 'TX' AND l.loan_type = 'DSCR'
+    loose: true
+  - id: follow-02
+    category: follow_up
+    after: agg-01
+    question: How many of those are funded?
+    gold_sql: SELECT COUNT(*) FROM loan WHERE deleted_on IS NULL AND loan_status = 'Funded'
+  - id: follow-03
+    category: follow_up
+    after: filter-03
+    question: Only the ones in Florida.
+    gold_sql: >
+      SELECT l.toorak_loan_id FROM loan l JOIN loan_property p ON p.loan_id = l.loan_id AND p.deleted_on IS NULL
+      WHERE l.deleted_on IS NULL AND l.current_upb > 500000 AND p.state = 'FL'
+    loose: true

@@ -1,6 +1,6 @@
 """Tookie back end (FastAPI).
 
-With GROQ_API_KEY set, /api/chat calls Groq with the loan and navigation tools.
+With GROQ_API_KEY set, /api/chat runs the orchestrator (Groq): ask_data -> the selected data engine, or find_field.
 Without it the server runs in fake mode and answers from samples/sample_replies.json.
 
 Run from the repo root:  uvicorn backend.main:app --port 4400 --reload
@@ -20,13 +20,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")  # before importing modules that read the environment
 
-from backend import llm  # noqa: E402
+from backend import orchestrator  # noqa: E402
+from backend.contracts import ChatRequest  # noqa: E402
+from backend.data import UnknownEngine, get_engine  # noqa: E402
+from backend.orchestrator.session import note_from_meta  # noqa: E402
 
 log = logging.getLogger("tookie")
 
@@ -34,7 +36,7 @@ SAMPLES = json.loads((HERE / "samples" / "sample_replies.json").read_text(encodi
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    log.warning("Tookie back end (%s mode)", "Groq" if llm.enabled() else "fake")
+    log.warning("Tookie back end (%s mode)", "Groq" if orchestrator.enabled() else "fake")
     yield
 
 
@@ -48,18 +50,6 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
-
-
-class ChatMessage(BaseModel):
-    role: str
-    text: str = ""
-
-
-class ChatRequest(BaseModel):
-    message: str | None = None  # a single message, or...
-    messages: list[ChatMessage] | None = None  # ...the chat so far, newest last (what the frontend sends)
-    role: str | None = None  # the user's role, e.g. "employee"
-    engine: str | None = None  # "builder" (default) or "sqlgen" (experiment: model-written SQL, see docs/sqlgen-experiment.md)
 
 
 def _error(status: int, text: str) -> JSONResponse:
@@ -114,18 +104,25 @@ def chat(req: ChatRequest) -> Any:
     if not text:
         raise HTTPException(status_code=400, detail='Missing "message".')
 
-    if llm.enabled():
+    if orchestrator.enabled():
         try:
-            if req.engine == "sqlgen":
-                from backend.tools.sqlgen import answer_question  # imported here: the experiment is optional
-
-                result = answer_question(text, history)
-                log.info("sqlgen sql=%s attempts=%s", result["sql"], result["attempts"])
-                return {"blocks": result["blocks"], "engine": "sqlgen", "sql": result["sql"]}
-            return llm.chat(text, history)
+            engine = get_engine(req.engine)
+        except UnknownEngine:
+            raise HTTPException(status_code=400, detail="Unknown engine.")
+        session_id = req.session_id or orchestrator.store.new_id()
+        history = orchestrator.store.history(session_id) or history  # server memory wins over what the client sent
+        try:
+            reply = orchestrator.respond(text, history, engine)
         except Exception as err:
             log.error("Model call failed", exc_info=err)  # details stay in the server log
             return _error(502, "The assistant is unavailable right now.")
+        answer = next((b["text"] for b in reply.blocks if b["type"] == "text"), "")
+        orchestrator.store.add_turn(session_id, text, answer, note_from_meta(reply.meta))
+        out: dict[str, Any] = {"blocks": reply.blocks, "session_id": session_id}
+        if reply.meta.get("engine") == "sqlgen" and "sql" in reply.meta:  # top-level fields kept for older clients
+            out["engine"], out["sql"] = "sqlgen", reply.meta["sql"]
+        out["meta"] = {k: v for k, v in reply.meta.items() if k != "tool_calls"}
+        return out
 
     return _pick_sample(text) or {"blocks": [{"type": "text", "text": "I don't have a sample answer for that yet."}]}
 

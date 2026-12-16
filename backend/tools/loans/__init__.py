@@ -1,9 +1,12 @@
 """Loan read tools for Tookie."""
 
 from .query import (
+    AGGREGATE_TOOL_DEFINITION,
     COUNT_TOOL_DEFINITION,
     TOOL_DEFINITION,
     QueryError,
+    aggregate_loans,
+    build_aggregate_query,
     build_count_query,
     build_query,
     count_loans,
@@ -13,6 +16,9 @@ from .query import (
 )
 
 __all__ = [
+    "AGGREGATE_TOOL_DEFINITION",
+    "aggregate_loans",
+    "build_aggregate_query",
     "COUNT_TOOL_DEFINITION",
     "TOOL_DEFINITION",
     "QueryError",

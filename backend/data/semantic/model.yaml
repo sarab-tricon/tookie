@@ -1,0 +1,82 @@
+# Business semantic layer: the one place that says what the loan tables and columns mean.
+# Read by: loans/query.py (allow-list), sqlgen (schema prompt + validator), the builder tool descriptions.
+#
+# SECURITY: a column that is not listed here does not exist for the model. Contact details, credit score and
+# JSONB fields are deliberately absent. Never add them. (The tookie_ro database user is the second lock.)
+#
+# A column is either just a type ("number" | "string" | "date" | "boolean") or a mapping with
+#   type, desc (what it means), examples (real values; test data for now), aggregatable (true = SUM/AVG allowed).
+# Order matters: the first table is the base table, and an unqualified column name means the first table that has it.
+
+tables:
+  loan:
+    desc: One row per loan. Soft-deleted rows (deleted_on) are always excluded for you.
+    columns:
+      loan_id: {type: number, desc: "internal integer key; joins to loan_property.loan_id and loan_user.loan_id; never show it to users"}
+      primary_loan_id: string
+      toorak_loan_id: {type: string, desc: "business loan id; show this to users instead of loan_id", examples: ["L-1001"]}
+      loan_type: {type: string, examples: ["DSCR", "Bridge"]}
+      loan_status: {type: string, examples: ["Funded", "Pending"]}
+      purchased_date: date
+      current_upb: {type: number, aggregatable: true, desc: current unpaid principal balance in dollars}
+      originator_name: {type: string, examples: ["Originator One"]}
+      seller_name: string
+      loan_structure: string
+      loan_purpose: string
+      toorak_product: string
+      funding_channel: string
+      servicer: {type: string, examples: ["Servicer A", "Servicer B"]}
+      servicer_loan_number: string
+      delinquency_status: {type: string, examples: ["Current", "30 days", "60 days"]}
+      boarded_at_servicer: string
+      source: {type: string, desc: "where the loan came from: 'TC' or 'DW'", examples: ["TC", "DW"]}
+      created_on: date
+      updated_on: date
+  loan_property:
+    desc: Properties securing a loan. A loan can have several.
+    columns:
+      loan_property_id: number
+      loan_id: number
+      property_address: string
+      property_address_display: string
+      city: string
+      state: {type: string, desc: "two-letter code only (convert state names: Texas -> TX)", examples: ["TX", "FL", "CO"]}
+      postal_code: string
+      property_type: {type: string, examples: ["SFR", "Condo", "2-4 Unit", "Multifamily"]}
+      loan_property_order: number
+      created_on: date
+      updated_on: date
+  loan_user:
+    desc: Borrowers and guarantors on a loan. A loan can have several.
+    columns:
+      loan_user_id: number
+      loan_id: number
+      party_id: string
+      name: string
+      first_name: string
+      last_name: string
+      entity_name: string
+      loan_user_type: {type: string, desc: "PB primary borrower, CB co-borrower, SB secondary borrower, CG guarantor", examples: ["PB", "CB", "CG"]}
+      is_primary: boolean
+      borrowing_type: string
+      created_on: date
+      updated_on: date
+
+# Child tables join to the base table on loan_id.
+joins:
+  - {child: loan_property.loan_id, parent: loan.loan_id}
+  - {child: loan_user.loan_id, parent: loan.loan_id}
+
+# Named business calculations. Used as guidance for model-written SQL; the builder offers aggregate_loans instead.
+metrics:
+  - {name: loan_count, desc: number of loans, sql: "COUNT(DISTINCT loan.loan_id)"}
+  - {name: total_upb, desc: total current unpaid principal balance, sql: "SUM(loan.current_upb)"}
+  - {name: average_upb, desc: average current unpaid principal balance, sql: "AVG(loan.current_upb)"}
+
+# How people phrase things -> what it means in the data. Assumptions marked "confirm" need business sign-off.
+synonyms:
+  - {phrase: "UPB, balance", means: loan.current_upb}
+  - {phrase: "loan id, loan number", means: loan.toorak_loan_id}
+  - {phrase: "Texas, Florida, Colorado (any state name)", means: "loan_property.state = the two-letter code, e.g. 'TX'"}
+  - {phrase: "primary borrower", means: "loan_user.loan_user_type = 'PB'"}
+  - {phrase: "delinquent, past due (confirm)", means: "loan.delinquency_status <> 'Current'"}
