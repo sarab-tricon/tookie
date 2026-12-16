@@ -3,11 +3,16 @@
 ```
 backend/
   main.py                     FastAPI app: /health, POST /api/chat
-  llm.py                      Groq call + tool loop (OpenAI-compatible tool calling)
+  contracts/                  shared request models (ChatRequest)
+  orchestrator/               llm_client.py (Groq client, 429 retry), session.py (server-side chat memory),
+                              router.py (model picks ask_data -> data engine, or find_field)
+  data/                       DataEngine interface (engine.py); builder_engine.py (query_loans/count_loans loop),
+                              sql_engine.py (sqlgen); chosen by the request's "engine"
   tools/
     loans/query.py            query_loans (list rows) and count_loans (counts, optional group_by): read-only,
                               allow-listed, parameterized (no model-written SQL)
     navigation/               find_field: page/tab/field lookup (page_map.json)
+    sqlgen/                   model-written SQL: validator, generator, read-only runner
     navigation_tool.py        model-facing wrapper for find_field -> "navigate" block
   samples/sample_replies.json canned replies for fake mode
   db/test-db.sql              test schema + made-up data (read-only user tookie_ro)

@@ -1,6 +1,6 @@
 """Tookie back end (FastAPI).
 
-With GROQ_API_KEY set, /api/chat calls Groq with the loan and navigation tools.
+With GROQ_API_KEY set, /api/chat runs the orchestrator (Groq): ask_data -> the selected data engine, or find_field.
 Without it the server runs in fake mode and answers from samples/sample_replies.json.
 
 Run from the repo root:  uvicorn backend.main:app --port 4400 --reload
@@ -25,9 +25,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")  # before importing modules that read the environment
 
-from backend import llm  # noqa: E402
+from backend import orchestrator  # noqa: E402
 from backend.contracts import ChatRequest  # noqa: E402
 from backend.data import UnknownEngine, get_engine  # noqa: E402
+from backend.orchestrator.session import note_from_meta  # noqa: E402
 
 log = logging.getLogger("tookie")
 
@@ -35,7 +36,7 @@ SAMPLES = json.loads((HERE / "samples" / "sample_replies.json").read_text(encodi
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    log.warning("Tookie back end (%s mode)", "Groq" if llm.enabled() else "fake")
+    log.warning("Tookie back end (%s mode)", "Groq" if orchestrator.enabled() else "fake")
     yield
 
 
@@ -103,20 +104,24 @@ def chat(req: ChatRequest) -> Any:
     if not text:
         raise HTTPException(status_code=400, detail='Missing "message".')
 
-    if llm.enabled():
+    if orchestrator.enabled():
         try:
             engine = get_engine(req.engine)
         except UnknownEngine:
             raise HTTPException(status_code=400, detail="Unknown engine.")
+        session_id = req.session_id or orchestrator.store.new_id()
+        history = orchestrator.store.history(session_id) or history  # server memory wins over what the client sent
         try:
-            reply = engine.run(text, history)
+            reply = orchestrator.respond(text, history, engine)
         except Exception as err:
             log.error("Model call failed", exc_info=err)  # details stay in the server log
             return _error(502, "The assistant is unavailable right now.")
-        out: dict[str, Any] = {"blocks": reply.blocks}
-        if reply.meta.get("engine") == "sqlgen":  # top-level fields kept for older clients
-            out["engine"], out["sql"] = "sqlgen", reply.meta.get("sql")
-        out["meta"] = reply.meta
+        answer = next((b["text"] for b in reply.blocks if b["type"] == "text"), "")
+        orchestrator.store.add_turn(session_id, text, answer, note_from_meta(reply.meta))
+        out: dict[str, Any] = {"blocks": reply.blocks, "session_id": session_id}
+        if reply.meta.get("engine") == "sqlgen" and "sql" in reply.meta:  # top-level fields kept for older clients
+            out["engine"], out["sql"] = "sqlgen", reply.meta["sql"]
+        out["meta"] = {k: v for k, v in reply.meta.items() if k != "tool_calls"}
         return out
 
     return _pick_sample(text) or {"blocks": [{"type": "text", "text": "I don't have a sample answer for that yet."}]}

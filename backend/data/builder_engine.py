@@ -1,15 +1,82 @@
-"""Engine "builder": the Groq tool loop with query_loans / count_loans / find_field (backend/llm.py)."""
+"""Engine "builder": a Groq tool loop over query_loans and count_loans. The model never writes SQL."""
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
+from backend.orchestrator import llm_client
+from backend.tools.loans import COUNT_TOOL_DEFINITION as COUNT_TOOL
+from backend.tools.loans import TOOL_DEFINITION as LOANS_TOOL
+from backend.tools.loans import count_loans, error_blocks, query_loans, to_blocks
+
 from .engine import EngineReply
+
+MAX_STEPS = 4
+MAX_HISTORY = 6
+TOOLS = [LOANS_TOOL, COUNT_TOOL]
+
+SYSTEM_PROMPT = (
+    "You answer questions about Toorak loans. "
+    "For questions that list loans, call the query_loans tool (never write SQL). Use only fields the tool allows. "
+    'For "how many" questions, call count_loans (not query_loans) and state the number from its result. '
+    "State values are two-letter codes (TX, FL, CO), so convert names like Texas to TX. "
+    "Earlier assistant messages may end with a [context: ...] note about what was run; use it to understand "
+    "follow-ups, but never repeat it. "
+    "After a tool returns, reply with one short sentence; the table is shown to the user separately, "
+    "so do not repeat the rows (but do state a count's number). "
+    "If the request cannot be answered with these tools, say briefly that you cannot help with that yet."
+)
+
+
+def _run_tool(name: str, raw_args: str) -> tuple[str, list[dict[str, Any]]]:
+    """Run one tool call. Returns (content for the model, reply blocks)."""
+    try:
+        args = json.loads(raw_args or "{}")
+        if not isinstance(args, dict):
+            raise ValueError("arguments must be an object")
+        if name == "query_loans":
+            result = query_loans(args)
+            blocks = [b for b in to_blocks(result) if b["type"] == "table"]
+            summary = {"columns": result["columns"], "row_count": len(result["rows"]), "truncated": result["truncated"]}
+            return json.dumps(summary), blocks
+        if name == "count_loans":
+            result = count_loans(args)
+            blocks = [b for b in to_blocks(result) if b["type"] == "table"]
+            return json.dumps(result), blocks  # counts are tiny, so the model sees the numbers
+        return json.dumps({"error": f'Unknown tool "{name}".'}), []
+    except Exception as err:  # lets the model correct itself; details stay in the log
+        text = error_blocks(err)[0]["text"]
+        return json.dumps({"error": text}), []
 
 
 class BuilderEngine:
     name = "builder"
 
     def run(self, question: str, history: list[dict[str, str]]) -> EngineReply:
-        from backend import llm  # imported at call time so tests can patch llm.call_groq
+        messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages += history[-MAX_HISTORY:]
+        messages.append({"role": "user", "content": question})
+        extra_blocks: list[dict[str, Any]] = []
+        tool_calls: list[dict[str, Any]] = []
 
-        reply = llm.chat(question, history)
-        return EngineReply(blocks=reply["blocks"], meta={"engine": self.name})
+        for _ in range(MAX_STEPS):
+            msg = llm_client.complete(messages, TOOLS)
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                text = (msg.get("content") or "").strip() or "Done."
+                return EngineReply(
+                    blocks=[{"type": "text", "text": text}, *extra_blocks],
+                    meta={"engine": self.name, "tool_calls": tool_calls},
+                )
+            messages.append(msg)
+            for call in calls:
+                name, raw = call["function"]["name"], call["function"].get("arguments", "")
+                tool_calls.append({"tool": name, "args": raw})
+                content, blocks = _run_tool(name, raw)
+                extra_blocks.extend(blocks)
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
+        return EngineReply(
+            blocks=[{"type": "error", "text": "I could not finish that request."}],
+            meta={"engine": self.name, "tool_calls": tool_calls},
+        )

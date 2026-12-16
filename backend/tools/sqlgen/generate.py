@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import os
 import re
-import time
 from typing import Any, Callable
 
-import httpx
-
+from backend.orchestrator import llm_client
 from backend.tools.loans.query import SCHEMA
 
 from .validate import MAX_ROWS, SqlRejected, validate_and_rewrite
@@ -58,23 +55,7 @@ ANSWER_SYSTEM = (
 
 
 def _groq(messages: list[dict[str, str]]) -> str:
-    base_url = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
-    model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-    for attempt in range(4):
-        res = httpx.post(
-            f"{base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
-            json={"model": model, "messages": messages, "temperature": 0},
-            timeout=60,
-        )
-        if res.status_code == 429 and attempt < 3:  # free-tier rate limit: wait as long as Groq asks, then retry
-            wait = re.search(r"try again in ([\d.]+)s", res.text)
-            time.sleep(min(float(wait.group(1)) + 1 if wait else 5, 30))
-            continue
-        break
-    if res.status_code != 200:
-        raise RuntimeError(f"Groq {res.status_code}: {res.text[:300]}")
-    return (res.json()["choices"][0]["message"]["content"] or "").strip()
+    return (llm_client.complete(messages).get("content") or "").strip()
 
 
 def _strip_fences(text: str) -> str:

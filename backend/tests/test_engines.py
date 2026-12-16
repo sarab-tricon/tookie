@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import llm, main
+from backend import main
+from backend.orchestrator import llm_client
 from backend.data import UnknownEngine, get_engine
 
 client = TestClient(main.app)
@@ -32,6 +33,6 @@ def test_unknown_engine_is_a_400(monkeypatch):
 
 def test_reply_carries_meta(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "x")
-    monkeypatch.setattr(llm, "call_groq", lambda messages: {"role": "assistant", "content": "hi"})
+    monkeypatch.setattr(llm_client, "complete", lambda messages, tools=None: {"role": "assistant", "content": "hi"})
     body = client.post("/api/chat", json={"message": "hello"}).json()
     assert body["meta"] == {"engine": "builder"} and "sql" not in body
