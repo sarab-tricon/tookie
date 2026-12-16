@@ -20,13 +20,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")  # before importing modules that read the environment
 
 from backend import llm  # noqa: E402
+from backend.contracts import ChatRequest  # noqa: E402
+from backend.data import UnknownEngine, get_engine  # noqa: E402
 
 log = logging.getLogger("tookie")
 
@@ -48,18 +49,6 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
-
-
-class ChatMessage(BaseModel):
-    role: str
-    text: str = ""
-
-
-class ChatRequest(BaseModel):
-    message: str | None = None  # a single message, or...
-    messages: list[ChatMessage] | None = None  # ...the chat so far, newest last (what the frontend sends)
-    role: str | None = None  # the user's role, e.g. "employee"
-    engine: str | None = None  # "builder" (default) or "sqlgen" (experiment: model-written SQL, see docs/sqlgen-experiment.md)
 
 
 def _error(status: int, text: str) -> JSONResponse:
@@ -116,16 +105,19 @@ def chat(req: ChatRequest) -> Any:
 
     if llm.enabled():
         try:
-            if req.engine == "sqlgen":
-                from backend.tools.sqlgen import answer_question  # imported here: the experiment is optional
-
-                result = answer_question(text, history)
-                log.info("sqlgen sql=%s attempts=%s", result["sql"], result["attempts"])
-                return {"blocks": result["blocks"], "engine": "sqlgen", "sql": result["sql"]}
-            return llm.chat(text, history)
+            engine = get_engine(req.engine)
+        except UnknownEngine:
+            raise HTTPException(status_code=400, detail="Unknown engine.")
+        try:
+            reply = engine.run(text, history)
         except Exception as err:
             log.error("Model call failed", exc_info=err)  # details stay in the server log
             return _error(502, "The assistant is unavailable right now.")
+        out: dict[str, Any] = {"blocks": reply.blocks}
+        if reply.meta.get("engine") == "sqlgen":  # top-level fields kept for older clients
+            out["engine"], out["sql"] = "sqlgen", reply.meta.get("sql")
+        out["meta"] = reply.meta
+        return out
 
     return _pick_sample(text) or {"blocks": [{"type": "text", "text": "I don't have a sample answer for that yet."}]}
 

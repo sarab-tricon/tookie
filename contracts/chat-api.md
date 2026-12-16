@@ -16,7 +16,8 @@ frontend in the same pull request.
   "role": "employee"
 }
 ```
-Optional `engine`: `"builder"` (default) or `"sqlgen"` (experiment, see `docs/sqlgen-experiment.md`); a `sqlgen` reply also carries top-level `engine` and `sql` fields, which the frontend ignores.
+Optional `engine`: `"builder"` (default) or `"sqlgen"` (model-written SQL, see `docs/sqlgen-test.md`). An unknown engine is a 400.
+Engines live in `backend/data/` (interface: `engine.py`). Every reply from a model-backed engine carries `meta`, e.g. `{"engine": "sqlgen", "sql": "...", "attempts": 1}`; the frontend ignores it for now. A `sqlgen` reply also keeps the older top-level `engine` and `sql` fields.
 
 `messages` is the chat so far, newest last. The last item is the question being asked. (`{"message": "..."}` also works
 for a single question.)
