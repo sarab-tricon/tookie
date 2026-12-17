@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable
 
 from backend.data import semantic
+from backend.observability import span
 from backend.orchestrator import llm_client
 
 from .validate import MAX_ROWS, SqlRejected, validate_and_rewrite
@@ -65,15 +66,20 @@ def generate_sql(
         raw = _strip_fences(llm(messages))
         if raw.upper().startswith("CANNOT_ANSWER"):
             raise SqlRejected("That cannot be answered from the loan data I can access.")
-        try:
-            safe = validate_and_rewrite(raw)
-            rows = execute(safe) if execute else []
-            attempts.append({"generated": raw, "result": "ok"})
-            return {"sql": safe, "generated": raw, "rows": rows, "attempts": n, "log": attempts}
-        except SqlRejected as err:
-            problem = str(err)
-        except Exception as err:  # database error text (syntax, type mismatch) helps the model fix its query
-            problem = f"Database error: {str(err)[:200]}"
+        with span("sqlgen", f"attempt {n}", input={"generated": raw}) as sp:
+            try:
+                safe = validate_and_rewrite(raw)
+                sp.set(validated_sql=safe)
+                rows = execute(safe) if execute else []
+                sp.set(output={"rows": len(rows)})
+                attempts.append({"generated": raw, "result": "ok"})
+                return {"sql": safe, "generated": raw, "rows": rows, "attempts": n, "log": attempts}
+            except SqlRejected as err:
+                problem = str(err)
+                sp.fail(problem)
+            except Exception as err:  # database error text (syntax, type mismatch) helps the model fix its query
+                problem = f"Database error: {str(err)[:200]}"
+                sp.fail(problem)
         attempts.append({"generated": raw, "result": problem})
         messages += [{"role": "assistant", "content": raw},
                      {"role": "user", "content": f"That failed: {problem}\nReturn a corrected SQL statement only."}]

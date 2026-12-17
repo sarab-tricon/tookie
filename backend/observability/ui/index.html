@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tookie observability</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --accent: #2563eb;
+    --ok: #15803d; --err: #b91c1c; --warn: #b45309;
+    --k-request: #64748b; --k-llm: #7c3aed; --k-tool: #0891b2; --k-engine: #2563eb; --k-db: #15803d;
+    --k-kb: #c2410c; --k-nav: #be185d; --k-sqlgen: #4f46e5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1220; --panel: #111a2e; --ink: #e5e9f0; --muted: #94a3b8; --line: #22304a; --accent: #60a5fa;
+            --ok: #4ade80; --err: #f87171; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 Inter, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .grow { flex: 1; }
+  .muted { color: var(--muted); }
+  select, input, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  main { padding: 16px 20px 40px; max-width: 1500px; margin: 0 auto; }
+  .banner { padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; background: color-mix(in srgb, var(--warn) 14%, transparent); border: 1px solid var(--warn); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .card .v { font-size: 22px; font-weight: 700; } .card .l { font-size: 12px; color: var(--muted); }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .filters input[type=search] { min-width: 240px; }
+  .layout { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1.3fr); gap: 14px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: color-mix(in srgb, var(--line) 35%, transparent); }
+  tbody tr { cursor: pointer; } tbody tr:hover, tbody tr.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  td.q { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; }
+  .pill.ok { color: var(--ok); } .pill.error { color: var(--err); }
+  .slow { color: var(--warn); font-weight: 600; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  .detail { padding: 14px; }
+  .detail h2 { margin: 0 0 4px; font-size: 16px; }
+  .kv { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 14px; font-size: 13px; }
+  .kv b { color: var(--muted); font-weight: 500; margin-right: 4px; }
+  .tl { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: minmax(150px, 38%) 1fr 64px; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; } .row:hover, .row.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .chip { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #fff; border-radius: 4px; padding: 1px 5px; margin-right: 6px; }
+  .track { position: relative; height: 12px; background: color-mix(in srgb, var(--line) 50%, transparent); border-radius: 3px; }
+  .bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 3px; }
+  .bar.err { outline: 2px solid var(--err); }
+  .dur { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+  .spanbox { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .spanbox h3 { margin: 0 0 6px; font-size: 14px; }
+  .sec { margin-top: 10px; } .sec .t { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  pre { margin: 4px 0 0; padding: 8px 10px; background: color-mix(in srgb, var(--line) 40%, transparent); border-radius: 6px; max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, Consolas, monospace; }
+  .msg { border-left: 3px solid var(--line); padding: 2px 0 2px 8px; margin-top: 6px; } .msg .r { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+  .errtxt { color: var(--err); }
+  button.small { padding: 1px 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tookie observability</h1>
+  <span class="muted" id="source"></span>
+  <span class="grow"></span>
+  <label class="muted">Window
+    <select id="hours"><option value="1">1 h</option><option value="24" selected>24 h</option><option value="168">7 days</option></select>
+  </label>
+  <label class="muted"><input type="checkbox" id="auto" checked> auto-refresh</label>
+  <button id="refresh">Refresh</button>
+</header>
+<main>
+  <div id="banner"></div>
+  <div class="cards" id="cards"></div>
+  <div class="filters">
+    <input type="search" id="q" placeholder="Search questions">
+    <select id="engine"><option value="">All engines</option><option>builder</option><option>sqlgen</option><option>hybrid</option></select>
+    <select id="status"><option value="">Any status</option><option value="ok">ok</option><option value="error">error</option></select>
+    <select id="slow"><option value="">Any speed</option><option value="3000">Slower than 3 s</option><option value="10000">Slower than 10 s</option></select>
+  </div>
+  <div class="layout">
+    <div class="box"><table>
+      <thead><tr><th>When</th><th>Question</th><th>Engine</th><th>Status</th><th class="n">Time</th><th class="n">LLM</th><th class="n">Tokens</th><th class="n">SQL</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table><div class="empty" id="listEmpty" hidden>No requests yet. Ask Tookie something.</div></div>
+    <div class="box" id="detailBox"><div class="empty">Select a request to see its full lifecycle.</div></div>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) { if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); }
+  for (const kid of kids) if (kid != null) n.append(kid);
+  return n;
+};   // everything below uses textContent/append only: traces contain prompts and must never be parsed as HTML
+const KIND_COLOR = { request: 'var(--k-request)', llm: 'var(--k-llm)', tool: 'var(--k-tool)', engine: 'var(--k-engine)', db: 'var(--k-db)', kb: 'var(--k-kb)', nav: 'var(--k-nav)', sqlgen: 'var(--k-sqlgen)' };
+let selectedId = location.hash.startsWith('#') ? location.hash.slice(1) : null;
+let selectedSpan = null, current = null, timer = null;
+
+const fmtMs = (ms) => ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + ' s' : ms + ' ms';
+const fmtNum = (n) => Number(n || 0).toLocaleString();
+const ago = (iso) => { const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? Math.round(s) + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString(); };
+async function api(path) { const r = await fetch(path); if (!r.ok) throw new Error(r.status === 404 ? 'Observability is off. Start the back end with OBSERVABILITY=1.' : 'Request failed (' + r.status + ')'); return r.json(); }
+
+async function loadStats() {
+  const s = await api('/api/observability/stats?hours=' + $('hours').value);
+  $('source').textContent = s.source === 'database' ? 'saved in Postgres' : (s.db_configured ? 'database unreachable: showing this session only' : 'in memory only (set OBS_DATABASE_URL to save)');
+  const b = $('banner'); b.replaceChildren();
+  if (s.db_error) b.append(el('div', { class: 'banner', text: 'Database: ' + s.db_error }));
+  if (s.dropped) b.append(el('div', { class: 'banner', text: s.dropped + ' traces were dropped because the write queue was full.' }));
+  const rate = s.requests ? Math.round(100 * s.errors / s.requests) : 0;
+  const cards = [[fmtNum(s.requests), 'requests'], [fmtNum(s.errors) + ' (' + rate + '%)', 'errors'], [fmtMs(s.p50_ms), 'median time'], [fmtMs(s.p95_ms), 'p95 time'],
+    [fmtNum(s.llm_calls), 'model calls'], [fmtNum(s.prompt_tokens + s.completion_tokens), 'tokens (' + fmtNum(s.prompt_tokens) + ' in / ' + fmtNum(s.completion_tokens) + ' out)']];
+  for (const e of s.by_engine || []) cards.push([fmtNum(e.requests), e.engine + ' requests']);
+  $('cards').replaceChildren(...cards.map(([v, l]) => el('div', { class: 'card' }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l }))));
+}
+
+async function loadList() {
+  const p = new URLSearchParams({ limit: 100 });
+  for (const [k, id] of [['q', 'q'], ['engine', 'engine'], ['status', 'status'], ['min_ms', 'slow']]) if ($(id).value) p.set(k, $(id).value);
+  const { traces } = await api('/api/observability/traces?' + p);
+  $('listEmpty').hidden = traces.length > 0;
+  $('list').replaceChildren(...traces.map((t) => {
+    const tr = el('tr', { class: t.trace_id === selectedId ? 'sel' : '', onclick: () => select(t.trace_id) },
+      el('td', { text: ago(t.started_at), title: new Date(t.started_at).toLocaleString() }),
+      el('td', { class: 'q', text: t.user_message || '', title: t.user_message || '' }),
+      el('td', { text: t.engine + (t.route && t.route !== t.engine ? ' → ' + t.route : '') }),
+      el('td', {}, el('span', { class: 'pill ' + t.status, text: t.status })),
+      el('td', { class: 'n' + (t.duration_ms > 10000 ? ' slow' : ''), text: fmtMs(t.duration_ms) }),
+      el('td', { class: 'n', text: t.llm_calls }),
+      el('td', { class: 'n', text: fmtNum(t.prompt_tokens + t.completion_tokens) }),
+      el('td', { class: 'n', text: t.db_queries }));
+    return tr;
+  }));
+}
+
+async function select(id) {
+  selectedId = id; selectedSpan = null; location.hash = id;
+  try { current = await api('/api/observability/traces/' + encodeURIComponent(id)); } catch (e) { $('detailBox').replaceChildren(el('div', { class: 'empty', text: 'This trace is no longer available.' })); return; }
+  renderDetail(); loadList().catch(() => {});
+}
+
+function depthOf(spans) {
+  const byId = Object.fromEntries(spans.map((s) => [s.id, s])); const d = {};
+  const f = (s) => d[s.id] ?? (d[s.id] = s.parent_id && byId[s.parent_id] ? f(byId[s.parent_id]) + 1 : 0);
+  spans.forEach(f); return d;
+}
+
+function renderDetail() {
+  const t = current, box = $('detailBox'); if (!t) return;
+  const spans = [...(t.spans || [])].sort((a, b) => a.start_ms - b.start_ms);
+  const depth = depthOf(spans), total = Math.max(t.duration_ms, 1);
+  const wrap = el('div', { class: 'detail' });
+  wrap.append(el('h2', { text: t.user_message || '(no message)' }));
+  wrap.append(el('div', { class: 'kv' },
+    kv('status', t.status), kv('time', fmtMs(t.duration_ms)), kv('engine', t.engine + (t.route ? ' → ' + t.route : '')),
+    kv('model calls', t.llm_calls), kv('tokens', fmtNum(t.prompt_tokens) + ' in / ' + fmtNum(t.completion_tokens) + ' out'), kv('SQL queries', t.db_queries),
+    kv('session', (t.session_id || '').slice(0, 8)), kv('started', new Date(t.started_at).toLocaleString())));
+  if (t.error) wrap.append(el('div', { class: 'errtxt', text: 'Error: ' + t.error }));
+  const tl = el('div', { class: 'tl' });
+  for (const s of spans) {
+    const row = el('div', { class: 'row' + (s.id === selectedSpan ? ' sel' : ''), onclick: () => { selectedSpan = s.id; renderDetail(); } },
+      el('div', { class: 'name', style: 'padding-left:' + depth[s.id] * 14 + 'px' }, el('span', { class: 'chip', style: 'background:' + (KIND_COLOR[s.kind] || '#64748b'), text: s.kind }), s.name),
+      el('div', { class: 'track' }, el('div', { class: 'bar' + (s.status === 'error' ? ' err' : ''), style: `left:${(100 * s.start_ms / total).toFixed(2)}%;width:${Math.max(0.5, 100 * s.duration_ms / total).toFixed(2)}%;background:${KIND_COLOR[s.kind] || '#64748b'}` })),
+      el('div', { class: 'dur', text: fmtMs(s.duration_ms) }));
+    tl.append(row);
+  }
+  wrap.append(tl);
+  const sel = spans.find((s) => s.id === selectedSpan);
+  wrap.append(sel ? spanDetail(sel) : el('div', { class: 'muted', style: 'margin-top:10px', text: 'Click a step to see exactly what was sent and received.' }));
+  wrap.append(section('Reply sent to the user', t.blocks, true));
+  box.replaceChildren(wrap);
+}
+
+const kv = (k, v) => el('span', {}, el('b', { text: k }), String(v ?? ''));
+function jsonPre(v) { return el('pre', { text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }); }
+function copyBtn(v) { return el('button', { class: 'small', text: 'copy', onclick: (e) => { navigator.clipboard.writeText(typeof v === 'string' ? v : JSON.stringify(v, null, 2)); e.target.textContent = 'copied'; setTimeout(() => e.target.textContent = 'copy', 1200); } }); }
+function section(title, value, collapsed) {
+  if (value == null || (typeof value === 'object' && !Object.keys(value).length)) return el('span');
+  const body = jsonPre(value); body.hidden = !!collapsed;
+  const head = el('div', { class: 't' }, el('span', { text: title }), el('button', { class: 'small', text: collapsed ? 'show' : 'hide', onclick: (e) => { body.hidden = !body.hidden; e.target.textContent = body.hidden ? 'show' : 'hide'; } }), copyBtn(value));
+  return el('div', { class: 'sec' }, head, body);
+}
+function messages(list) {
+  const box = el('div');
+  for (const m of list || []) {
+    let text = m.content;
+    if (m.tool_calls) text = (text ? text + '\n' : '') + m.tool_calls.map((c) => '→ ' + c.function.name + '(' + c.function.arguments + ')').join('\n');
+    box.append(el('div', { class: 'msg' }, el('div', { class: 'r', text: m.role + (m.tool_call_id ? ' (tool result)' : '') }), el('div', { style: 'white-space:pre-wrap;word-break:break-word;font-size:13px', text: text == null ? '' : String(text) })));
+  }
+  return box;
+}
+function spanDetail(s) {
+  const box = el('div', { class: 'spanbox' });
+  box.append(el('h3', {}, el('span', { class: 'chip', style: 'background:' + (KIND_COLOR[s.kind] || '#64748b'), text: s.kind }), s.name + ' · ' + fmtMs(s.duration_ms)));
+  if (s.error) box.append(el('div', { class: 'errtxt', text: 'Error: ' + s.error }));
+  const a = s.attrs || {};
+  const attrs = Object.entries(a).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length)).map(([k, v]) => k + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v));
+  if (attrs.length) box.append(el('div', { class: 'muted', style: 'font-size:12px;margin-bottom:4px', text: attrs.join('  ·  ') }));
+  if (s.kind === 'llm') {
+    const inp = s.input || {};
+    box.append(el('div', { class: 'muted', style: 'font-size:12px', text: 'Tools offered: ' + ((inp.tools_offered || []).join(', ') || 'none') }));
+    box.append(el('div', { class: 'sec' }, el('div', { class: 't', text: 'Sent to the model (' + (inp.messages || []).length + ' messages)' }), messages(inp.messages)));
+    box.append(el('div', { class: 'sec' }, el('div', { class: 't', text: 'Model replied' }), messages(s.output ? [s.output] : [])));
+    box.append(section('Raw input', s.input, true));
+  } else if (s.kind === 'db' || (s.input && s.input.sql)) {
+    box.append(section('SQL', s.input && s.input.sql, false));
+    box.append(section('Parameters', s.input && s.input.params, false));
+    box.append(section('Output', s.output, true));
+  } else {
+    box.append(section('Input', s.input, false));
+    box.append(section('Output', s.output, false));
+  }
+  return box;
+}
+
+async function refresh() { try { await Promise.all([loadStats(), loadList()]); } catch (e) { $('banner').replaceChildren(el('div', { class: 'banner', text: e.message })); } }
+function schedule() { clearInterval(timer); if ($('auto').checked) timer = setInterval(refresh, 5000); }
+for (const id of ['hours', 'engine', 'status', 'slow']) $(id).addEventListener('change', refresh);
+$('q').addEventListener('input', () => { clearTimeout($('q')._t); $('q')._t = setTimeout(refresh, 250); });
+$('refresh').addEventListener('click', refresh); $('auto').addEventListener('change', schedule);
+refresh(); schedule(); if (selectedId) select(selectedId);
+</script>
+</body>
+</html>

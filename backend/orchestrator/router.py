@@ -13,6 +13,8 @@ from typing import Any
 from backend.data import DataEngine, EngineReply
 from backend.tools import knowledge_tool, navigation_tool
 
+from backend.observability import span
+
 from . import llm_client
 
 MAX_STEPS = 3
@@ -91,24 +93,30 @@ def _question(raw_args: str, fallback: str) -> str:
 
 
 def _run_knowledge_base(raw_args: str) -> tuple[str, list[dict[str, Any]]]:
-    try:
-        args = json.loads(raw_args or "{}")
-        if not isinstance(args, dict):
-            raise ValueError("arguments must be an object")
-        summary, sources = knowledge_tool.run(args)
-        return json.dumps(summary), sources
-    except Exception:
-        return json.dumps({"error": "That lookup failed."}), []
+    with span("kb", "ask_knowledge_base", input=raw_args) as sp:
+        try:
+            args = json.loads(raw_args or "{}")
+            if not isinstance(args, dict):
+                raise ValueError("arguments must be an object")
+            summary, sources = knowledge_tool.run(args)
+            sp.set(output=summary, sources=len(sources))
+            return json.dumps(summary), sources
+        except Exception as err:
+            sp.fail(err)
+            return json.dumps({"error": "That lookup failed."}), []
 
 
 def _run_find_field(name: str, raw_args: str) -> tuple[str, list[dict[str, Any]]]:
     if name != "find_field":
         return json.dumps({"error": f'Unknown tool "{name}".'}), []
-    try:
-        args = json.loads(raw_args or "{}")
-        if not isinstance(args, dict):
-            raise ValueError("arguments must be an object")
-        summary, blocks = navigation_tool.run(args)
-        return json.dumps(summary), blocks
-    except Exception:
-        return json.dumps({"error": "That lookup failed."}), []
+    with span("nav", "find_field", input=raw_args) as sp:
+        try:
+            args = json.loads(raw_args or "{}")
+            if not isinstance(args, dict):
+                raise ValueError("arguments must be an object")
+            summary, blocks = navigation_tool.run(args)
+            sp.set(output=summary, blocks=len(blocks))
+            return json.dumps(summary), blocks
+        except Exception as err:
+            sp.fail(err)
+            return json.dumps({"error": "That lookup failed."}), []

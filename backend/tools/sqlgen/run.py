@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from backend.observability import span
 from backend.tools.loans.query import _clean_value, _get_pool
 
 from . import generate
@@ -16,11 +17,13 @@ TIMEOUT_MS = 5000
 
 def execute_readonly(sql: str) -> list[dict[str, Any]]:
     """Run hardened SQL in a read-only transaction with a timeout (DATABASE_URL should be the tookie_ro user)."""
-    with _get_pool().connection() as conn:
-        with conn.transaction():
-            conn.execute("SET TRANSACTION READ ONLY")
-            conn.execute(f"SET LOCAL statement_timeout = {TIMEOUT_MS}")
-            rows = conn.execute(sql).fetchall()
+    with span("db", "sql (sqlgen, read-only)", input={"sql": sql}) as sp:
+        with _get_pool().connection() as conn:
+            with conn.transaction():
+                conn.execute("SET TRANSACTION READ ONLY")
+                conn.execute(f"SET LOCAL statement_timeout = {TIMEOUT_MS}")
+                rows = conn.execute(sql).fetchall()
+        sp.set(rows=len(rows))
     return [{k: _clean_value(v, "date" if hasattr(v, "isoformat") else "") for k, v in r.items()} for r in rows]
 
 

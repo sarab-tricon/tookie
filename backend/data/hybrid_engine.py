@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from backend.observability import span
+
 from .engine import EngineReply
 
 log = logging.getLogger(__name__)
@@ -31,6 +33,12 @@ class HybridEngine:
         self.first, self.second = first, second
 
     def run(self, question: str, history: list[dict[str, str]]) -> EngineReply:
+        with span("engine", self.name, input={"question": question}) as sp:
+            reply = self._run(question, history)
+            sp.set(output={"blocks": [b["type"] for b in reply.blocks]}, route=reply.meta.get("route"))
+            return reply
+
+    def _run(self, question: str, history: list[dict[str, str]]) -> EngineReply:
         reply = self.first.run(question, history)
         if _answered(reply):
             return self._tag(reply, "builder")
