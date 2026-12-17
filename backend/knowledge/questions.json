@@ -1,0 +1,188 @@
+{
+  "answerable": [
+    {
+      "q": "How is liquidity shortage calculated and what does a negative value mean?",
+      "doc": "Derived Fields Formulas and their Dependencies on the other formulas",
+      "section": "Associated loans and liquidity shortage"
+    },
+    {
+      "q": "What inputs go into totalCashRequirement?",
+      "doc": "Derived Fields Formulas and their Dependencies on the other formulas",
+      "section": "Total cash requirement"
+    },
+    {
+      "q": "How is loan average FICO computed from the borrowers?",
+      "doc": "Derived Fields Formulas and their Dependencies on the other formulas",
+      "section": "Borrower to Loan roll-ups"
+    },
+    {
+      "q": "Which formula inputs does actualAsCompleteLtv use?",
+      "doc": "Derived Fields Formulas and their Dependencies on the other formulas",
+      "section": "Property formulas"
+    },
+    {
+      "q": "What does totalLoanAmount depend on?",
+      "doc": "Derived Fields Formulas and their Dependencies on the other formulas",
+      "section": "Loan formulas: costs and loan amount (batches 1 to 3)"
+    },
+    {
+      "q": "How is LTC totalCostPercentage calculated?",
+      "doc": "Derived Fields Formulas and their Dependencies on the other formulas",
+      "section": "Loan formulas: LTC, LTV and down payment (batches 4 and 5)"
+    },
+    {
+      "q": "Who extends the rate lock on a DSCR loan and what happens if it expires?",
+      "doc": "Support of MMTC DSCR product - Sep 2026",
+      "section": "Rate lock expiration and extension"
+    },
+    {
+      "q": "Should the processor be part of waiver escalation?",
+      "doc": "Support of MMTC DSCR product - Sep 2026",
+      "section": "Waiver escalation"
+    },
+    {
+      "q": "Can a DSCR loan be submitted to LOS with critical test failures?",
+      "doc": "Support of MMTC DSCR product - Sep 2026",
+      "section": "Critical test failures"
+    },
+    {
+      "q": "What is the difference between direct and broker termsheets for DSCR?",
+      "doc": "Support of MMTC DSCR product - Sep 2026",
+      "section": "Termsheet and broker fees"
+    },
+    {
+      "q": "Which data point changes force a CC resubmission?",
+      "doc": "MMTC DSCR product E2E workflow",
+      "section": "CC resubmission"
+    },
+    {
+      "q": "How is the primary guarantor chosen for Bridge versus DSCR loans?",
+      "doc": "MMTC DSCR product E2E workflow",
+      "section": "Origination: Sizer and LO"
+    },
+    {
+      "q": "At what stage does LOS submit a DSCR loan to TC?",
+      "doc": "MMTC DSCR product E2E workflow",
+      "section": "LOS to TC submission and purchase"
+    },
+    {
+      "q": "How many stale loans does the DSCR guideline batch fetch at once and what makes a loan stale?",
+      "doc": "DSCR GuidelineUpdate",
+      "section": "Batch processing of stale loans"
+    },
+    {
+      "q": "Why do we use events to keep DSCR guidelines in sync with the TC rate sheet?",
+      "doc": "DSCR GuidelineUpdate",
+      "section": "Keeping guidelines in sync with the rate sheet"
+    },
+    {
+      "q": "Which new columns were added to properties for DSCR?",
+      "doc": "DSCR (epic MER-1414)",
+      "section": "Schema changes"
+    },
+    {
+      "q": "What is out of scope for the DSCR epic?",
+      "doc": "DSCR (epic MER-1414)",
+      "section": "Out of scope"
+    },
+    {
+      "q": "Who approves an interest rate waiver for DSCR?",
+      "doc": "DSCR (epic MER-1414)",
+      "section": "Open questions"
+    },
+    {
+      "q": "What is the minimum FICO score for a DSCR loan?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Minimum FICO"
+    },
+    {
+      "q": "What is the minimum FICO for a rural property?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Minimum FICO"
+    },
+    {
+      "q": "What DSCR is required for a short term rental?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Short Term Rentals"
+    },
+    {
+      "q": "What is the minimum loan amount for DSCR?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Loan size limits (minimum and maximum loan amount)"
+    },
+    {
+      "q": "How many months of PITIA reserves are required for a loan above 1,000,000?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Borrower liquidity (PITIA reserves)"
+    },
+    {
+      "q": "Which locations are ineligible for DSCR loans?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Location restrictions"
+    },
+    {
+      "q": "How many properties can a portfolio loan have?",
+      "doc": "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+      "section": "Portfolio loans"
+    },
+    {
+      "q": "What is the minimum FICO for a Bridge loan?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge minimum FICO"
+    },
+    {
+      "q": "What is the max LTV for a new customer light rehab bridge purchase?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge maximum leverage: Rehab 1-4 family, new customer"
+    },
+    {
+      "q": "Is a heavy rehab refinance allowed for a new bridge customer?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge maximum leverage: Rehab 1-4 family, new customer"
+    },
+    {
+      "q": "What is the minimum term for a Multifamily bridge rehab loan?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge loan term limits"
+    },
+    {
+      "q": "What is the rehab budget limit on a bridge loan?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge rehab budget limit"
+    },
+    {
+      "q": "How many months of interest reserve are needed on a bridge refinance?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge interest reserve months"
+    },
+    {
+      "q": "What is the cap on origination points and broker fees for a bridge loan?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge origination and broker fees limit"
+    },
+    {
+      "q": "What is the maximum bridge loan amount for ground-up construction?",
+      "doc": "Bridge guideline rules, version v-05-26",
+      "section": "Bridge loan size limits"
+    }
+  ],
+  "unanswerable": [
+    "What is the office wifi password?",
+    "How do I reset my portal password?",
+    "What is the company holiday schedule for 2027?",
+    "What is the current prime interest rate?",
+    "How do I submit an expense report?",
+    "What prepayment penalty applies to a DSCR loan in Texas?",
+    "What is the prepayment penalty on a bridge loan?",
+    "What are the closing costs on a bridge loan?"
+  ],
+  "ambiguous_product": [
+    {
+      "q": "What is the max LTV for a cash out refinance with a 700 FICO?",
+      "docs": [
+        "DSCR (30-year) eligibility rules, Core version v-09-26-Core",
+        "Bridge guideline rules, version v-05-26"
+      ]
+    }
+  ]
+}

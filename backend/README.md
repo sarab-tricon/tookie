@@ -113,9 +113,18 @@ refresh. `--check-gold` is the only mode that never calls the model.
 - Link resolution: when `loan_id` is provided, `navigation_tool.py` looks up `loan_type` and `loan_status` in the DB and normalizes them (`DSCR` -> `InvestorDSCR`, otherwise `BridgeLoan`; `Funded` -> `POST`, otherwise `PRE`) to fill `{loan_type}` and `{loan_stage}`. Without a matching `loan_id`, placeholders stay in `missing_params` for the UI to prompt.
 - Try it without the model: `python -c "from backend.tools.navigation import find_field; print(find_field('General Waiver Request'))"`
 
+## Knowledge base
+
+`backend/knowledge/` is a plain function, no server: `from backend.knowledge import search_docs`. Docs in `knowledge/docs/*.md` (front matter: doc, url, last_updated) are split by `##` section; keyword (BM25) search picks sections, then an answer is built from them only. Returns `{answered, answer, sources: [{docName, section, lastUpdated, url}]}`; if nothing matches, `answered` is false and nothing is guessed.
+
+- Answer model: set `OLLAMA_MODEL` (and optionally `OLLAMA_URL`) to answer with a local Ollama model, so no data leaves the machine; else `GROQ_API_KEY`; with neither it quotes the best section (extractive).
+- Test questions (known and unknown) are in `knowledge/questions.json`. Run `python -m backend.knowledge`, or `python -m backend.knowledge "your question"`.
+- The router exposes it as the `ask_knowledge_base` tool (`tools/knowledge_tool.py`).
+
 ## Known gaps
 
-- No knowledge base and no actions yet.
+- No actions yet.
+- The knowledge base answers from 5 Confluence pages (Merchants Platform space) plus two rules docs (DSCR Core `v-09-26-Core`, Bridge `v-05-26`, written from `tc-rules-knowledge-base`), all in `backend/knowledge/docs/`; refresh by hand when the pages or rules change. A question that names no product (Bridge or DSCR) is answered once per product.
 - The frontend does not send `session_id` yet, so the server's chat memory is unused until it does.
 - Each data question costs one extra small model call (routing), which matters on Groq's free tier.
 - There is no portal-API engine; `builder` is the API-style stand-in.
