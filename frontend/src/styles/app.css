@@ -433,6 +433,7 @@ body {
 .source-doc {
   font-weight: 600;
   color: #0f172a;
+  overflow-wrap: anywhere; /* real document titles are long */
 }
 
 .source-sep {

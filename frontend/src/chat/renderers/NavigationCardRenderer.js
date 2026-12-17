@@ -1,11 +1,8 @@
 import { esc } from './htmlEscape.js';
 import { extractPlaceholders, navigateToTarget, resolveNavUrl } from '../../navigation/navigator.js';
 
-const PARAM_DEFAULTS = {
-  loan_type: 'BridgeLoan',
-  loan_stage: 'POST',
-  loan_id: 'AL-1003',
-};
+// Route parts the back end could not resolve are left empty for the user to fill in; guessing them
+// (e.g. a default loan stage) could send someone to the wrong page.
 
 /**
  * Renders an Ask-First navigation confirmation card with breadcrumb, optional
@@ -32,7 +29,7 @@ export function renderNavigationCard(payload, handlers = {}) {
               (param) => `
             <label class="nav-param-field">
               <span>${esc(param)}</span>
-              <input type="text" class="nav-param-input" data-param="${esc(param)}" value="${esc(PARAM_DEFAULTS[param] || '')}" placeholder="${esc(param)}" />
+              <input type="text" class="nav-param-input" data-param="${esc(param)}" value="" placeholder="${esc(param)}" />
             </label>`
             )
             .join('')}

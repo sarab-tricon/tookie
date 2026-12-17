@@ -14,13 +14,17 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
 
   let messages = [];
   let thinking = false;
+  let sessionId = null; // from the last reply; the server uses it to remember this chat
 
-  // Test switch: "builder" = structured query tools, "sqlgen" = model-written SQL (experiment). Remembered per browser.
+  // Engine switch: "hybrid" = structured tools first, model-written SQL if they cannot answer (default);
+  // "builder" = structured tools only; "sqlgen" = model-written SQL only. Remembered per browser.
   const ENGINES = [
+    { id: 'hybrid', label: 'Hybrid' },
     { id: 'builder', label: 'Builder' },
     { id: 'sqlgen', label: 'SQL generator' },
   ];
-  let engine = localStorage.getItem('tookie.engine') === 'sqlgen' ? 'sqlgen' : 'builder';
+  const savedEngine = localStorage.getItem('tookie.engine');
+  let engine = ENGINES.some((e) => e.id === savedEngine) ? savedEngine : 'hybrid';
   const engineToggle = document.createElement('div');
   engineToggle.className = 'engine-toggle';
   engineToggle.setAttribute('role', 'group');
@@ -76,7 +80,8 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
     render();
 
     try {
-      const reply = await sendChatMessage(text, history, { role, engine });
+      const reply = await sendChatMessage(text, history, { role, engine, sessionId });
+      if (reply.sessionId) sessionId = reply.sessionId;
       messages = [...messages, reply];
     } catch (err) {
       messages = [...messages, { role: 'error', text: err.message || 'Something went wrong.' }];
@@ -88,6 +93,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
 
   function clear() {
     messages = [];
+    sessionId = null; // a new chat starts a new server-side memory
     thinking = false;
     render();
     chatInput.focus();

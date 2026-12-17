@@ -42,14 +42,25 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Tookie back end", lifespan=lifespan)
 
-# CORS: the frontend dev server by default. Set CORS_ORIGINS (comma-separated) to change.
-_origins = os.environ.get("CORS_ORIGINS", "http://localhost:4410,http://127.0.0.1:4410")
+# CORS: ALLOW ALL ORIGINS for now (demo: the extension calls from the portal's origin). Tighten before real use by
+# setting CORS_ORIGINS to a comma-separated list, e.g. https://qa.toorakcapital.info,http://localhost:4410
+# No cookies or credentials are used, so "*" is only as open as the API itself.
+_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in _origins.split(",") if o.strip()],
+    allow_origins=_origins,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+
+
+@app.middleware("http")
+async def _allow_private_network(request: Request, call_next):
+    """Chrome asks permission when a public https page (the portal) calls localhost; answer yes on the preflight."""
+    response = await call_next(request)
+    if request.method == "OPTIONS" and request.headers.get("access-control-request-private-network") == "true":
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
 
 
 def _error(status: int, text: str) -> JSONResponse:
