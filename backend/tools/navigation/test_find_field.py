@@ -137,3 +137,30 @@ def test_fuzzy_typo_matching() -> None:
     assert res["page"] == "Loan Detail"
     assert res["tab"] == "Sanctions Screening"
     assert res["field"] == "Sanctions Screening Tab"
+
+
+def test_loan_type_and_stage_normalization() -> None:
+    """DB/user loan_type and loan_status values map to expected LOS URL segments."""
+    dscr_funded = find_field(
+        "General Waiver Request",
+        loan_id="L-1001",
+        loan_type="DSCR (30 Year)",
+        loan_stage="Funded",
+    )
+    assert dscr_funded["url"] == "/loan/createLoan/InvestorDSCR/POST/L-1001"
+
+    bridge_pending = find_field(
+        "General Waiver Request",
+        loan_id="L-1002",
+        loan_type="Bridge",
+        loan_stage="Pending",
+    )
+    assert bridge_pending["url"] == "/loan/createLoan/BridgeLoan/PRE/L-1002"
+
+    other_type_fes = find_field(
+        "General Waiver Request",
+        loan_id="L-1003",
+        loan_type="Fix & Flip",
+        loan_stage="fes",
+    )
+    assert other_type_fes["url"] == "/loan/createLoan/BridgeLoan/FES/L-1003"

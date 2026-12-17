@@ -144,6 +144,23 @@ def _load_page_map(path_str: str) -> dict[str, Any]:
         return json.load(fh)
 
 
+def normalize_loan_type(value: str) -> str:
+    """Map a loan type or DB value to the LOS URL segment ('InvestorDSCR' or 'BridgeLoan')."""
+    if "dscr" in str(value).strip().lower():
+        return "InvestorDSCR"
+    return "BridgeLoan"
+
+
+def normalize_loan_stage(value: str) -> str:
+    """Map a loan stage or DB loan_status to the LOS URL stage ('POST' for Funded, else 'PRE')."""
+    cleaned = str(value).strip().upper()
+    if cleaned in {"PRE", "POST", "FES", "TV"}:
+        return cleaned
+    if cleaned == "FUNDED":
+        return "POST"
+    return "PRE"
+
+
 def _resolve_url(
     url_template: str | None,
     *,
@@ -158,9 +175,9 @@ def _resolve_url(
     if loan_id and "{loan_id}" in resolved:
         resolved = resolved.replace("{loan_id}", str(loan_id).strip())
     if loan_type and "{loan_type}" in resolved:
-        resolved = resolved.replace("{loan_type}", str(loan_type).strip())
+        resolved = resolved.replace("{loan_type}", normalize_loan_type(loan_type))
     if loan_stage and "{loan_stage}" in resolved:
-        resolved = resolved.replace("{loan_stage}", str(loan_stage).strip().upper())
+        resolved = resolved.replace("{loan_stage}", normalize_loan_stage(loan_stage))
     return resolved
 
 

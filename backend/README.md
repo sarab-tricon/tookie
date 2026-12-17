@@ -110,7 +110,7 @@ refresh. `--check-gold` is the only mode that never calls the model.
 - A `navigate` block carries `page`, `tab`, `field`, `meaning`, `link`, `doc_link`, `tab_selector`, `field_selector`. It is always
   ask-first: the UI asks the user before going anywhere.
 - Planned: two modes, a step-by-step guide to the field or an instant redirect.
-- Known gap: `link` can still contain `{loan_type}` / `{loan_stage}`; only `{loan_id}` is filled when the user names a loan.
+- Link resolution: when `loan_id` is provided, `navigation_tool.py` looks up `loan_type` and `loan_status` in the DB and normalizes them (`DSCR` -> `InvestorDSCR`, otherwise `BridgeLoan`; `Funded` -> `POST`, otherwise `PRE`) to fill `{loan_type}` and `{loan_stage}`. Without a matching `loan_id`, placeholders stay in `missing_params` for the UI to prompt.
 - Try it without the model: `python -c "from backend.tools.navigation import find_field; print(find_field('General Waiver Request'))"`
 
 ## Known gaps

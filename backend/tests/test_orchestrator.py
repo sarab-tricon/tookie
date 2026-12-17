@@ -142,3 +142,40 @@ def test_token_usage_is_counted(monkeypatch, groq):
     llm_client.complete([])
     llm_client.complete([])
     assert llm_client.usage == {"calls": 2, "prompt_tokens": 240, "completion_tokens": 16}
+
+
+def test_navigation_tool_resolves_loan_type_and_stage_from_db(monkeypatch):
+    from backend.tools import navigation_tool
+
+    calls = []
+
+    def fake_query(req):
+        calls.append(req)
+        if req["filters"][0]["field"] == "toorak_loan_id" and req["filters"][0]["value"] == "L-1001":
+            return {"columns": ["loan_type", "loan_status"], "rows": [["DSCR (30 Year)", "Funded"]], "truncated": False}
+        if req["filters"][0]["field"] == "loan_id" and req["filters"][0]["value"] == 42:
+            return {"columns": ["loan_type", "loan_status"], "rows": [["Bridge", "Pending"]], "truncated": False}
+        return {"columns": ["loan_type", "loan_status"], "rows": [], "truncated": False}
+
+    monkeypatch.setattr(navigation_tool, "query_loans", fake_query)
+
+    summary, blocks = navigation_tool.run({"query": "General Waiver Request", "loan_id": "L-1001"})
+    assert summary["missing_params"] == []
+    assert blocks[0]["link"] == "/loan/createLoan/InvestorDSCR/POST/L-1001"
+    assert blocks[0]["missing_params"] == []
+
+    summary2, blocks2 = navigation_tool.run({"query": "General Waiver Request", "loan_id": "42"})
+    assert blocks2[0]["link"] == "/loan/createLoan/BridgeLoan/PRE/42"
+    assert len(calls) == 3  # L-1001 (1) + 42 toorak_loan_id miss (1) + 42 loan_id hit (1)
+
+
+def test_navigation_tool_handles_db_error_gracefully(monkeypatch):
+    from backend.tools import navigation_tool
+
+    def boom(_req):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(navigation_tool, "query_loans", boom)
+    summary, blocks = navigation_tool.run({"query": "General Waiver Request", "loan_id": "L-1001"})
+    assert summary["missing_params"] == ["loan_type", "loan_stage"]
+    assert blocks[0]["link"] == "/loan/createLoan/{loan_type}/{loan_stage}/L-1001"

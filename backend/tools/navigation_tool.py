@@ -7,11 +7,14 @@ details and the UI asks the user before going anywhere.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
+from backend.tools.loans.query import query_loans
 from backend.tools.navigation import find_field
 
+log = logging.getLogger(__name__)
 _PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z0-9_]+)\}")
 
 TOOL_DEFINITION: dict[str, Any] = {
@@ -37,14 +40,41 @@ TOOL_DEFINITION: dict[str, Any] = {
 }
 
 
+def _lookup_loan(loan_id: str) -> tuple[str | None, str | None]:
+    """Look up (loan_type, loan_status) for a loan_id or toorak_loan_id; returns (None, None) on miss or DB error."""
+    filters_to_try: list[dict[str, Any]] = [{"field": "toorak_loan_id", "op": "=", "value": loan_id}]
+    if loan_id.isdigit():
+        filters_to_try.append({"field": "loan_id", "op": "=", "value": int(loan_id)})
+    for flt in filters_to_try:
+        try:
+            res = query_loans({"columns": ["loan_type", "loan_status"], "filters": [flt], "limit": 1})
+        except Exception as err:
+            log.debug("navigation loan lookup skipped (%s): %s", loan_id, err)
+            return None, None
+        rows = res.get("rows") or []
+        if rows:
+            ltype, lstatus = rows[0]
+            return (ltype or "BridgeLoan"), (lstatus or "PRE")
+    return None, None
+
+
 def run(args: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return (result for the model, reply blocks)."""
     query = args.get("query")
+    loan_id = (args.get("loan_id") or "").strip() or None
+    loan_type = (args.get("loan_type") or "").strip() or None
+    loan_stage = (args.get("loan_stage") or "").strip() or None
+
+    if loan_id and (not loan_type or not loan_stage):
+        db_type, db_status = _lookup_loan(loan_id)
+        loan_type = loan_type or db_type
+        loan_stage = loan_stage or db_status
+
     result = find_field(
         query if isinstance(query, str) else "",
-        loan_id=args.get("loan_id") or None,
-        loan_type=args.get("loan_type") or None,
-        loan_stage=args.get("loan_stage") or None,
+        loan_id=loan_id,
+        loan_type=loan_type,
+        loan_stage=loan_stage,
     )
     link = result.get("url") or result.get("url_template")
     missing_params = list(dict.fromkeys(_PLACEHOLDER_RE.findall(link))) if link else []
