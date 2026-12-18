@@ -87,7 +87,7 @@
   </div>
   <div class="layout">
     <div class="box"><table>
-      <thead><tr><th>When</th><th>Question</th><th>Engine</th><th>Status</th><th class="n">Time</th><th class="n">LLM</th><th class="n">Tokens</th><th class="n">SQL</th></tr></thead>
+      <thead><tr><th class="n">#</th><th>When</th><th>Question</th><th>Engine</th><th>Status</th><th class="n">Time</th><th class="n">LLM</th><th class="n">Tokens</th><th class="n">SQL</th></tr></thead>
       <tbody id="list"></tbody>
     </table><div class="empty" id="listEmpty" hidden>No requests yet. Ask Tookie something.</div></div>
     <div class="box" id="detailBox"><div class="empty">Select a request to see its full lifecycle.</div></div>
@@ -129,8 +129,9 @@ async function loadList() {
   for (const [k, id] of [['q', 'q'], ['engine', 'engine'], ['status', 'status'], ['min_ms', 'slow']]) if ($(id).value) p.set(k, $(id).value);
   const { traces } = await api('/api/observability/traces?' + p);
   $('listEmpty').hidden = traces.length > 0;
-  $('list').replaceChildren(...traces.map((t) => {
+  $('list').replaceChildren(...traces.map((t, i) => {
     const tr = el('tr', { class: t.trace_id === selectedId ? 'sel' : '', onclick: () => select(t.trace_id) },
+      el('td', { class: 'n', text: traces.length - i, title: 'position in this list, oldest = 1' }),
       el('td', { text: ago(t.started_at), title: new Date(t.started_at).toLocaleString() }),
       el('td', { class: 'q', text: t.user_message || '', title: t.user_message || '' }),
       el('td', { text: t.engine + (t.route && t.route !== t.engine ? ' → ' + t.route : '') }),
