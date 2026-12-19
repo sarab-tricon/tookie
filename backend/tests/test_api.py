@@ -71,9 +71,19 @@ def test_unknown_route_is_404_in_the_error_format():
     assert res.json()["blocks"][0] == {"type": "error", "text": "Not found."}
 
 
-def test_cors_allows_the_frontend_origin():
-    res = client.options("/api/chat", headers={"Origin": "http://localhost:4410", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"})
-    assert res.headers["access-control-allow-origin"] == "http://localhost:4410"
+def preflight(origin, **extra):
+    return client.options("/api/chat", headers={"Origin": origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type", **extra})
+
+
+def test_cors_allows_any_origin_for_now():
+    for origin in ("http://localhost:4410", "https://qa.toorakcapital.info"):
+        assert preflight(origin).headers["access-control-allow-origin"] == "*"
+
+
+def test_preflight_from_a_public_page_to_localhost_is_allowed():
+    res = preflight("https://qa.toorakcapital.info", **{"Access-Control-Request-Private-Network": "true"})
+    assert res.headers["access-control-allow-private-network"] == "true"
+    assert "access-control-allow-private-network" not in preflight("http://localhost:4410").headers
 
 
 # ---- Model loop (llm_client.complete replaced) ---------------------------------------------------------
@@ -149,7 +159,7 @@ def test_how_many_question_runs_count_loans_and_the_model_sees_the_number(monkey
 
 def test_count_tool_is_offered_to_the_model():
     assert [t["function"]["name"] for t in builder_engine.TOOLS] == ["query_loans", "count_loans", "aggregate_loans"]
-    assert [t["function"]["name"] for t in router.TOOLS] == ["ask_data", "find_field"]  # the router offers one data tool
+    assert [t["function"]["name"] for t in router.TOOLS] == ["ask_data", "find_field", "ask_knowledge_base"]  # one data tool, plus navigation and the knowledge base
 
 
 def test_engine_sqlgen_routes_to_the_sql_generator(monkeypatch):

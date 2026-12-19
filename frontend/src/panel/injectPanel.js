@@ -15,6 +15,7 @@ const FULLSCREEN_URL =
 
 function mountTookiePanel() {
   if (document.getElementById(HOST_ID)) return;
+  if (document.querySelector('meta[name="tookie-page"][content="fullscreen"]')) return; // full-screen page: no popup
 
   const host = document.createElement('div');
   host.id = HOST_ID;

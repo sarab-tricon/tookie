@@ -25,9 +25,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")  # before importing modules that read the environment
 
-from backend import orchestrator  # noqa: E402
+from backend import observability, orchestrator  # noqa: E402
 from backend.contracts import ChatRequest  # noqa: E402
 from backend.data import UnknownEngine, get_engine  # noqa: E402
+from backend.observability.api import router as observability_router  # noqa: E402
 from backend.orchestrator.session import note_from_meta  # noqa: E402
 
 log = logging.getLogger("tookie")
@@ -41,15 +42,27 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Tookie back end", lifespan=lifespan)
+app.include_router(observability_router)  # /observability and /api/observability/* (off unless OBSERVABILITY=1)
 
-# CORS: the frontend dev server by default. Set CORS_ORIGINS (comma-separated) to change.
-_origins = os.environ.get("CORS_ORIGINS", "http://localhost:4410,http://127.0.0.1:4410")
+# CORS: ALLOW ALL ORIGINS for now (demo: the extension calls from the portal's origin). Tighten before real use by
+# setting CORS_ORIGINS to a comma-separated list, e.g. https://qa.toorakcapital.info,http://localhost:4410
+# No cookies or credentials are used, so "*" is only as open as the API itself.
+_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in _origins.split(",") if o.strip()],
+    allow_origins=_origins,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+
+
+@app.middleware("http")
+async def _allow_private_network(request: Request, call_next):
+    """Chrome asks permission when a public https page (the portal) calls localhost; answer yes on the preflight."""
+    response = await call_next(request)
+    if request.method == "OPTIONS" and request.headers.get("access-control-request-private-network") == "true":
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
 
 
 def _error(status: int, text: str) -> JSONResponse:
@@ -111,10 +124,13 @@ def chat(req: ChatRequest) -> Any:
             raise HTTPException(status_code=400, detail="Unknown engine.")
         session_id = req.session_id or orchestrator.store.new_id()
         history = orchestrator.store.history(session_id) or history  # server memory wins over what the client sent
+        trace = observability.start_trace(session_id=session_id, engine=engine.name, user_message=text)
         try:
-            reply = orchestrator.respond(text, history, engine)
+            with observability.span("request", "chat", input={"message": text, "history_messages": len(history)}):
+                reply = orchestrator.respond(text, history, engine)
         except Exception as err:
             log.error("Model call failed", exc_info=err)  # details stay in the server log
+            observability.finish_trace(trace, error=err)
             return _error(502, "The assistant is unavailable right now.")
         answer = next((b["text"] for b in reply.blocks if b["type"] == "text"), "")
         orchestrator.store.add_turn(session_id, text, answer, note_from_meta(reply.meta))
@@ -122,6 +138,9 @@ def chat(req: ChatRequest) -> Any:
         if reply.meta.get("engine") == "sqlgen" and "sql" in reply.meta:  # top-level fields kept for older clients
             out["engine"], out["sql"] = "sqlgen", reply.meta["sql"]
         out["meta"] = {k: v for k, v in reply.meta.items() if k != "tool_calls"}
+        observability.finish_trace(trace, blocks=reply.blocks, meta=reply.meta)
+        if trace is not None:
+            out["meta"]["trace_id"] = trace.id
         return out
 
     return _pick_sample(text) or {"blocks": [{"type": "text", "text": "I don't have a sample answer for that yet."}]}

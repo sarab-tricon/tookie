@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from backend.observability import span
 from backend.orchestrator import llm_client
 from backend.tools.loans import AGGREGATE_TOOL_DEFINITION as AGGREGATE_TOOL
 from backend.tools.loans import COUNT_TOOL_DEFINITION as COUNT_TOOL
@@ -60,6 +61,12 @@ class BuilderEngine:
     name = "builder"
 
     def run(self, question: str, history: list[dict[str, str]]) -> EngineReply:
+        with span("engine", self.name, input={"question": question, "history": history}) as sp:
+            reply = self._run(question, history)
+            sp.set(output={"blocks": [b["type"] for b in reply.blocks]})
+            return reply
+
+    def _run(self, question: str, history: list[dict[str, str]]) -> EngineReply:
         messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
         messages += history[-MAX_HISTORY:]
         messages.append({"role": "user", "content": question})
@@ -79,7 +86,12 @@ class BuilderEngine:
             for call in calls:
                 name, raw = call["function"]["name"], call["function"].get("arguments", "")
                 tool_calls.append({"tool": name, "args": raw})
-                content, blocks = _run_tool(name, raw)
+                with span("tool", name, input=raw) as sp:
+                    content, blocks = _run_tool(name, raw)
+                    result = json.loads(content)
+                    sp.set(output=result, tables=len(blocks))
+                    if "error" in result:
+                        sp.fail(result["error"])
                 extra_blocks.extend(blocks)
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
         return EngineReply(

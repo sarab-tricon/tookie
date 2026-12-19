@@ -20,6 +20,7 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from backend.data import semantic
+from backend.observability import span
 
 log = logging.getLogger(__name__)
 
@@ -332,8 +333,11 @@ def _get_pool():
 
 
 def _run_sql(sql: str, params: list[Any]) -> list[dict[str, Any]]:
-    with _get_pool().connection() as conn:
-        return conn.execute(sql, params).fetchall()
+    with span("db", "sql", input={"sql": sql, "params": params}) as sp:
+        with _get_pool().connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        sp.set(rows=len(rows))
+        return rows
 
 
 def _clean_value(v: Any, ftype: str) -> Any:
