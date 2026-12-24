@@ -72,6 +72,19 @@ metrics:
   - {name: loan_count, desc: number of loans, sql: "COUNT(DISTINCT loan.loan_id)"}
   - {name: total_upb, desc: total current unpaid principal balance, sql: "SUM(loan.current_upb)"}
   - {name: average_upb, desc: average current unpaid principal balance, sql: "AVG(loan.current_upb)"}
+  # Reporting (warehouse) metrics
+  - name: aum
+    desc: "assets under management at the latest snapshot. Warehouse rule: exclude loans in an end status (Paid Off/Sold) unless proceeds are still pending remittance."
+    sql: "SELECT SUM(p.unpaid_principal_balance) FROM gold.purchased_loan p JOIN gold.purchased_loan_status_latest s ON s.toorak_loan_id = p.toorak_loan_id WHERE p.data_date = (SELECT MAX(data_date) FROM gold.purchased_loan) AND NOT (s.is_end_status AND s.pending_remittence_flag = false)"
+  - name: payoff_volume
+    desc: "principal paid off in a period (group by week/month on loan_payoff_date)"
+    sql: "SUM(gold.payoff.principal_collected)"
+  - name: wac
+    desc: "weighted average coupon: balance-weighted interest rate"
+    sql: "SUM(p.unpaid_principal_balance * s.current_interest_rate) / SUM(p.unpaid_principal_balance), joining gold.purchased_loan p to gold.snapshot_loan_latest s on toorak_loan_id, one data_date"
+  - name: delinquency_rate
+    desc: "share of active loans (or of UPB) not Current at the latest snapshot"
+    sql: "use gold.delinquency_status_latest.delinquency_status <> 'Current' with gold.purchased_loan_status_latest.loan_status = 'Active'"
 
 # How people phrase things -> what it means in the data. Assumptions marked "confirm" need business sign-off.
 synonyms:
@@ -80,3 +93,169 @@ synonyms:
   - {phrase: "Texas, Florida, Colorado (any state name)", means: "loan_property.state = the two-letter code, e.g. 'TX'"}
   - {phrase: "primary borrower", means: "loan_user.loan_user_type = 'PB'"}
   - {phrase: "delinquent, past due (confirm)", means: "loan.delinquency_status <> 'Current'"}
+  - {phrase: "AUM, assets under management", means: "metric aum (reporting tables)"}
+  - {phrase: "DQ, delinquency, 30/60/90 day", means: "gold.delinquency_status_latest.delinquency_status ('30 Days','60 Days','90 Days','120+ Days')"}
+  - {phrase: "payoffs, PIF, paid in full", means: "gold.payoff rows (loan_payoff_date, principal_collected); status 'Paid Off'"}
+  - {phrase: "bridge, DSCR", means: "loan_type = 'Bridge' / 'DSCR' on gold.purchased_loan_latest or gold.snapshot_loan_latest"}
+  - {phrase: "REO, foreclosure", means: "gold.purchased_loan_status_latest.loan_status = 'REO' / 'Foreclosure'"}
+
+# ---------------------------------------------------------------------------------------------------
+# REPORTING TABLES: a slice of the data warehouse (mock data for now), read ONLY by the sqlgen engine.
+# The builder never sees these. Always write the schema-qualified name (gold.purchased_loan).
+# No deleted_on here; "latest" tables/views hold one current row per loan.
+# Left out on purpose (personal data): borrower names (reporting.loan_level_bg), credit score.
+# ---------------------------------------------------------------------------------------------------
+report_notes:
+  - "Reporting loan ids look like 'T-100000'. They are NOT the same ids as public.loan ('L-1001'): do not join the two."
+  - "gold.purchased_loan, purchased_loan_status, delinquency_status and loan_summary are WEEKLY history: one row per loan per data_date (Fridays, last 52 weeks). Always filter data_date (the latest snapshot, or a range for trends); never sum balances across several data_dates."
+  - "For 'current' state use the *_latest tables, or data_date = (SELECT MAX(data_date) FROM <same table>)."
+  - "Dates in 'this week/month/year' questions: take them relative to the latest data_date, not today."
+
+report_tables:
+  gold.purchased_loan_latest:
+    desc: One row per purchased loan with its fixed attributes and latest balance.
+    columns:
+      toorak_loan_id: {type: string, desc: "reporting loan id", examples: ["T-100000"]}
+      originator_loan_number: string
+      loan_type: {type: string, examples: ["Bridge", "DSCR"]}
+      loan_structure: {type: string, examples: ["Fix and Flip", "Ground Up", "Rehab", "Rental 30yr", "Rental IO"]}
+      loan_stage: string
+      loan_fund: {type: string, examples: ["Fund I", "Fund II", "Warehouse A"]}
+      disbursement_date: {type: date, desc: "closing / purchase date"}
+      original_loan_amount: {type: number, aggregatable: true, desc: "initial funded amount"}
+      original_maximum_loan_amount: {type: number, aggregatable: true, desc: "commitment including future draws"}
+      current_principal_balance: {type: number, aggregatable: true, desc: "balance at the latest snapshot; 0 for paid-off or sold loans"}
+  gold.snapshot_loan_latest:
+    desc: One row per loan with pricing and underwriting attributes.
+    columns:
+      toorak_loan_id: string
+      loan_type: {type: string, examples: ["Bridge", "DSCR"]}
+      loan_structure: string
+      loan_purpose: {type: string, examples: ["Purchase", "Refinance", "Cash-out Refinance"]}
+      toorak_product: string
+      originator: {type: string, desc: originator (seller) name}
+      partner_id: string
+      origination_date: date
+      original_loan_amount: {type: number, aggregatable: true}
+      original_maximum_loan_amount: {type: number, aggregatable: true}
+      original_as_is_ltv: {type: number, desc: "as-is loan to value, percent (e.g. 68.5)"}
+      original_as_repaired_ltv: {type: number, desc: "after-repair loan to value, percent"}
+      original_interest_rate: {type: number, desc: "decimal, 0.105 = 10.5%"}
+      current_interest_rate: {type: number, desc: "decimal, 0.105 = 10.5%"}
+      toorak_yield: {type: number, desc: "decimal yield to Toorak"}
+      pricing: {type: number, desc: "purchase price as a fraction of par, e.g. 1.01"}
+  reporting.property_level_detail:
+    desc: One row per property securing a loan (the mock has one per loan).
+    columns:
+      toorak_loan_id: string
+      property_address: string
+      city: string
+      state: {type: string, desc: "two-letter code", examples: ["TX", "FL", "GA"]}
+      zip_code: string
+      property_type: {type: string, examples: ["SFR", "Condo", "Townhome", "2-4 Unit", "Multifamily 5+"]}
+      aggregate_property_type: {type: string, examples: ["1-4 Units", "Multiple Units"]}
+      purchase_price: {type: number, aggregatable: true}
+      original_as_is_appraisal_value: {type: number, aggregatable: true}
+      original_as_repaired_appraised_value: {type: number, aggregatable: true}
+      recent_property_valuation_date: date
+      cost_basis: {type: number, aggregatable: true}
+      category: {type: string, examples: ["Bridge", "DSCR"]}
+      us_category: {type: string, desc: "report category", examples: ["Bridge (1-4 Units)", "Bridge (Multi)", "DSCR"]}
+  gold.purchased_loan:
+    desc: WEEKLY history of balance and servicer per loan (one row per loan per data_date).
+    columns:
+      toorak_loan_id: string
+      originator_loan_number: string
+      servicer: {type: string, examples: ["Fay Servicing", "FCI Lender Services", "Shellpoint", "BSI Financial", "Situs"]}
+      servicer_loan_number: string
+      unpaid_principal_balance: {type: number, aggregatable: true, desc: "UPB at that data_date; sum only within ONE data_date"}
+      data_date: {type: date, desc: snapshot date (weekly)}
+  gold.purchased_loan_status:
+    desc: WEEKLY history of loan status per loan.
+    columns:
+      toorak_loan_id: string
+      loan_status: {type: string, examples: ["Active", "Foreclosure", "REO", "Paid Off", "Sold"]}
+      is_end_status: {type: boolean, desc: "true for Paid Off / Sold"}
+      pending_remittence_flag: {type: boolean, desc: "payoff/sale proceeds not yet remitted"}
+      liquidation_date: date
+      data_date: date
+  gold.purchased_loan_status_latest:
+    desc: Current status, one row per loan.
+    columns:
+      toorak_loan_id: string
+      loan_status: {type: string, examples: ["Active", "Foreclosure", "REO", "Paid Off", "Sold"]}
+      is_end_status: boolean
+      pending_remittence_flag: boolean
+      liquidation_date: date
+      data_date: date
+  gold.delinquency_status:
+    desc: WEEKLY history of delinquency per loan.
+    columns:
+      toorak_loan_id: string
+      servicer_loan_number: string
+      next_payment_date: date
+      source_servicer: string
+      days_delinquent: number
+      delinquency_status: {type: string, examples: ["Current", "30 Days", "60 Days", "90 Days", "120+ Days"]}
+      delinquency_status_mba: {type: string, desc: "MBA buckets (same labels as delinquency_status)"}
+      delinquency_status_ots: {type: string, examples: ["Current", "30-59", "60-89", "90+"]}
+      data_date: date
+  gold.delinquency_status_latest:
+    desc: Current delinquency, one row per loan.
+    columns:
+      toorak_loan_id: string
+      next_payment_date: date
+      source_servicer: string
+      days_delinquent: number
+      delinquency_status: {type: string, examples: ["Current", "30 Days", "60 Days", "90 Days", "120+ Days"]}
+      delinquency_status_mba: string
+      delinquency_status_ots: string
+      data_date: date
+  gold.loan_summary:
+    desc: WEEKLY running totals per loan.
+    columns:
+      toorak_loan_id: string
+      unpaid_principal_balance: {type: number, aggregatable: true}
+      upb_actual_ending: {type: number, aggregatable: true}
+      running_draw_amount: {type: number, aggregatable: true, desc: "total drawn since purchase"}
+      running_payoff_amount: {type: number, aggregatable: true}
+      running_loss_amount: {type: number, aggregatable: true}
+      data_date: date
+  gold.payoff:
+    desc: One row per payoff or sale (event table, not weekly).
+    columns:
+      toorak_loan_id: string
+      payoff_id: string
+      principal_collected: {type: number, aggregatable: true, desc: "principal received at payoff, after any loss"}
+      interest_collected: {type: number, aggregatable: true}
+      gross_cash_to_toorak: {type: number, aggregatable: true}
+      net_cash_to_toorak: {type: number, aggregatable: true}
+      loss: {type: number, aggregatable: true, desc: "loss taken at payoff or sale"}
+      toorak_payoff_received_date: date
+      loan_payoff_date: {type: date, desc: "use this for payoff volume by week/month"}
+      current_status: string
+  gold.guideline_loan_test:
+    desc: Risk bucket and guideline test results per loan.
+    columns:
+      toorak_loan_id: string
+      riskscores_risk_bucket: {type: string, examples: ["Low", "Medium", "High"]}
+      loaneconomics_monthly_qualifying_payment: {type: number, aggregatable: true}
+      loaneconomics_months_of_qualifying_payment_in_reserves: number
+      multifamilymixeduse_actual_debt_yield: number
+  gold.borrower_info_result:
+    desc: Borrower experience per loan (credit score is deliberately not available).
+    columns:
+      toorak_loan_id: string
+      partner_id: string
+      experience: {type: number, desc: "number of prior deals"}
+  gold.settlement_statement:
+    desc: Settlement figures per loan.
+    columns:
+      toorak_loan_id: string
+      maximum_principal_balance: {type: number, aggregatable: true}
+      dry_credit_reserve_holdback: {type: number, aggregatable: true}
+  gold.originator:
+    desc: Originator lookup.
+    columns:
+      partner_id: string
+      originator: string
