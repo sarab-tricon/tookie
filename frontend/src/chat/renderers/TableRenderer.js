@@ -1,4 +1,5 @@
 import { esc } from './htmlEscape.js';
+import { columnFormatter } from './formatNumber.js';
 
 /**
  * Renders a summary line, row count badge, and horizontally scrollable data table.
@@ -28,18 +29,28 @@ export function renderTable(payload) {
     return wrap;
   }
 
+  // One formatter per column (null = show as is). Formatted cells keep the raw value in `title` for hover.
+  const formatters = columns.map((c, i) => columnFormatter(c, rows.map((r) => r[i])));
+  const cell = (value, i) => {
+    const f = formatters[i];
+    if (f && typeof value === 'number' && Number.isFinite(value)) {
+      return `<td class="num" title="${esc(value)}">${esc(f(value))}</td>`;
+    }
+    return `<td>${esc(value)}</td>`;
+  };
+
   const scroller = document.createElement('div');
   scroller.className = 'reply-table-scroll';
   scroller.innerHTML = `
     <table class="reply-table">
       <thead>
-        <tr>${columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>
+        <tr>${columns.map((c, i) => `<th${formatters[i] ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr>
       </thead>
       <tbody>
         ${rows
           .map(
             (row) =>
-              `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`,
+              `<tr>${row.map((value, i) => cell(value, i)).join('')}</tr>`,
           )
           .join('')}
       </tbody>

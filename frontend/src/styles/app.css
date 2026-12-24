@@ -710,3 +710,10 @@ body {
   border-color: #1f5eff;
   color: #ffffff;
 }
+
+/* numeric columns: right-aligned, equal-width digits */
+.reply-table th.num,
+.reply-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
