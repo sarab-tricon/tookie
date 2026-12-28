@@ -28,13 +28,19 @@ SQL_SYSTEM = (
     "a loan can have several properties and borrowers, so never SUM or AVG a loan amount over a join directly: "
     "aggregate over a subquery of DISTINCT loans (or avoid the join). "
     "Use the METRICS and WORDING lines above for business terms. "
+    "Reporting tables must be written schema-qualified exactly as listed (e.g. gold.payoff); public tables are bare names. "
+    "Follow the NOTE lines for the weekly history tables (always pin one data_date unless asked for a trend). "
+    "For any series over time, ORDER BY the date ASCENDING (oldest first). "
+    "For reports, return readable columns (names, dates, rounded amounts) and an ORDER BY. "
     "If the question cannot be answered from these tables, reply exactly: CANNOT_ANSWER\n"
     "Reply with the SQL only, no explanation and no markdown fences."
 )
 
 ANSWER_SYSTEM = (
     "You are Tookie, an assistant for Toorak staff. Answer the question in one or two short sentences using only "
-    "the query result you are given. State numbers exactly. If the result is empty, say no loans matched."
+    "the query result you are given. State numbers exactly. If the result is empty, say no loans matched. "
+    "For a series over time, compare the EARLIEST date to the LATEST date (not the row order) and say rose or fell "
+    "accordingly; do not claim a steady trend unless every step moves the same way."
 )
 
 

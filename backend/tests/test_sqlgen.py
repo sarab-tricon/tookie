@@ -78,8 +78,9 @@ def test_inner_select_lists_only_allowed_columns():
 
 def test_limit_is_forced_and_capped():
     assert validate_and_rewrite("SELECT loan_id FROM loan").rstrip().endswith("LIMIT 201")
-    assert validate_and_rewrite("SELECT loan_id FROM loan LIMIT 5").rstrip().endswith("LIMIT 6")
+    assert validate_and_rewrite("SELECT loan_id FROM loan LIMIT 5").rstrip().endswith("LIMIT 5")  # a smaller limit is kept exactly
     assert validate_and_rewrite("SELECT loan_id FROM loan LIMIT 100000").rstrip().endswith("LIMIT 201")
+    assert validate_and_rewrite("SELECT loan_id FROM loan LIMIT 200").rstrip().endswith("LIMIT 201")
 
 
 def test_aggregates_and_output_aliases_work():
@@ -132,3 +133,24 @@ def test_answer_question_returns_contract_blocks():
 def test_answer_question_reports_rejection_as_error_block():
     out = answer_question("x", llm=FakeLLM("CANNOT_ANSWER"), execute=lambda sql: [])
     assert out["blocks"][0]["type"] == "error"
+
+
+# ---- Reporting (warehouse) tables -------------------------------------------------------------
+def test_reporting_tables_are_readable_when_schema_qualified():
+    out = validate_and_rewrite("SELECT servicer, SUM(unpaid_principal_balance) FROM gold.purchased_loan "
+                               "WHERE data_date = '2026-12-18' GROUP BY servicer")
+    assert "FROM gold.purchased_loan" in out and "deleted_on" not in out  # allow-listed columns, no soft-delete filter
+
+
+def test_reporting_tables_need_their_schema_and_must_exist():
+    rejected("SELECT payoff_id FROM payoff", "not available")           # bare name is not a public table
+    rejected("SELECT payoff_id FROM gold.nope", "not allowed")
+    rejected("SELECT payoff_id FROM silver.payoff", "not allowed")      # other schemas stay closed
+    rejected("SELECT table_name FROM information_schema.tables", "not allowed")
+
+
+def test_reporting_blocked_columns_and_tables_are_refused():
+    rejected("SELECT original_credit_score_median FROM gold.borrower_info_result", "original_credit_score_median")
+    rejected("SELECT first_name FROM reporting.loan_level_bg", "not allowed")
+    rejected("SELECT * FROM gold.payoff", r"Do not use \*")
+    rejected("SELECT pg_sleep(5) FROM gold.payoff", "not allowed")
