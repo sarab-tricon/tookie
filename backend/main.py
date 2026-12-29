@@ -11,22 +11,24 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")  # before importing modules that read the environment
 
 from backend import observability, orchestrator  # noqa: E402
-from backend.contracts import ChatRequest  # noqa: E402
+from backend.contracts import ChatRequest, FeedbackRequest  # noqa: E402
 from backend.data import UnknownEngine, get_engine  # noqa: E402
 from backend.observability.api import router as observability_router  # noqa: E402
 from backend.orchestrator.session import note_from_meta  # noqa: E402
@@ -110,9 +112,13 @@ def health() -> dict[str, bool]:
     return {"ok": True}
 
 
-@app.post("/api/chat")
-@app.post("/chat")  # older path, kept as an alias
-def chat(req: ChatRequest) -> Any:
+@app.post("/api/feedback")
+def feedback(req: FeedbackRequest) -> dict[str, bool]:
+    observability.store.get_store().save_feedback(req.trace_id, req.rating, req.comment)
+    return {"ok": True}
+
+
+def _run_chat(req: ChatRequest, on_status: Callable[[str], None] | None = None) -> dict[str, Any]:
     text, history = _split_chat(req)
     if not text:
         raise HTTPException(status_code=400, detail='Missing "message".')
@@ -127,11 +133,11 @@ def chat(req: ChatRequest) -> Any:
         trace = observability.start_trace(session_id=session_id, engine=engine.name, user_message=text)
         try:
             with observability.span("request", "chat", input={"message": text, "history_messages": len(history)}):
-                reply = orchestrator.respond(text, history, engine)
+                reply = orchestrator.respond(text, history, engine, on_status=on_status)
         except Exception as err:
             log.error("Model call failed", exc_info=err)  # details stay in the server log
             observability.finish_trace(trace, error=err)
-            return _error(502, "The assistant is unavailable right now.")
+            raise RuntimeError("The assistant is unavailable right now.") from err
         answer = next((b["text"] for b in reply.blocks if b["type"] == "text"), "")
         orchestrator.store.add_turn(session_id, text, answer, note_from_meta(reply.meta))
         out: dict[str, Any] = {"blocks": reply.blocks, "session_id": session_id}
@@ -143,6 +149,61 @@ def chat(req: ChatRequest) -> Any:
             out["meta"]["trace_id"] = trace.id
         return out
 
+    if on_status:
+        on_status("Looking up sample reply…")
     return _pick_sample(text) or {"blocks": [{"type": "text", "text": "I don't have a sample answer for that yet."}]}
+
+
+@app.post("/api/chat")
+@app.post("/chat")  # older path, kept as an alias
+def chat(req: ChatRequest) -> Any:
+    try:
+        return _run_chat(req)
+    except RuntimeError as err:
+        return _error(502, str(err))
+
+
+def _sse_event(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+@app.post("/api/chat/stream")
+def chat_stream(req: ChatRequest) -> StreamingResponse:
+    text, _ = _split_chat(req)
+    if not text:
+        raise HTTPException(status_code=400, detail='Missing "message".')
+    if orchestrator.enabled():
+        try:
+            get_engine(req.engine)
+        except UnknownEngine:
+            raise HTTPException(status_code=400, detail="Unknown engine.")
+
+    events: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
+
+    def worker() -> None:
+        try:
+            result = _run_chat(req, on_status=lambda msg: events.put(("status", {"message": msg})))
+            events.put(("done", result))
+        except RuntimeError as err:
+            events.put(("error", {"message": str(err), "blocks": [{"type": "error", "text": str(err)}]}))
+        except Exception:
+            events.put(("error", {"message": "Something went wrong.", "blocks": [{"type": "error", "text": "Something went wrong."}]}))
+        finally:
+            events.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def generate():
+        while True:
+            item = events.get()
+            if item is None:
+                break
+            yield _sse_event(item[0], item[1])
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 

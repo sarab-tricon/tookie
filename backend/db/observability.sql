@@ -27,8 +27,14 @@ CREATE TABLE IF NOT EXISTS observability.llm_traces (
     db_queries        integer     NOT NULL DEFAULT 0,
     blocks            jsonb,              -- the reply sent to the user
     spans             jsonb       NOT NULL DEFAULT '[]'::jsonb,  -- model calls, tools, SQL, retrieval: see backend/observability/trace.py
-    meta              jsonb
+    meta              jsonb,
+    feedback          smallint,           -- 1 = thumbs up, -1 = thumbs down, NULL = none
+    feedback_comment  text,
+    feedback_at       timestamptz
 );
+ALTER TABLE observability.llm_traces ADD COLUMN IF NOT EXISTS feedback smallint;
+ALTER TABLE observability.llm_traces ADD COLUMN IF NOT EXISTS feedback_comment text;
+ALTER TABLE observability.llm_traces ADD COLUMN IF NOT EXISTS feedback_at timestamptz;
 CREATE INDEX IF NOT EXISTS llm_traces_started_at_idx ON observability.llm_traces (started_at DESC);
 CREATE INDEX IF NOT EXISTS llm_traces_status_idx     ON observability.llm_traces (status, started_at DESC);
 
@@ -42,4 +48,4 @@ END $$;
 REVOKE ALL ON SCHEMA observability FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA observability FROM PUBLIC;
 GRANT USAGE ON SCHEMA observability TO tookie_obs;
-GRANT SELECT, INSERT, DELETE ON observability.llm_traces TO tookie_obs;   -- DELETE is for retention pruning
+GRANT SELECT, INSERT, UPDATE (feedback, feedback_comment, feedback_at), DELETE ON observability.llm_traces TO tookie_obs;   -- DELETE is for retention pruning

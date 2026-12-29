@@ -24,9 +24,17 @@ OK = resp(200, {"choices": [{"message": {"role": "assistant", "content": "hi"}}]
 @pytest.fixture
 def groq(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "x")
+    monkeypatch.delenv("LLM_FALLBACK_MODEL", raising=False)
+    monkeypatch.delenv("LLM_FALLBACK_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_FALLBACK_BASE_URL", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    llm_client._primary_cb.reset()
+    llm_client._primary_cb.threshold = 5
     sleeps: list[float] = []
     monkeypatch.setattr(llm_client.time, "sleep", sleeps.append)
-    return sleeps
+    yield sleeps
+    llm_client._primary_cb.reset()
+    llm_client._primary_cb.threshold = 5
 
 
 def test_429_is_retried_after_the_wait_groq_asks_for(monkeypatch, groq):
@@ -141,7 +149,7 @@ def test_token_usage_is_counted(monkeypatch, groq):
     llm_client.reset_usage()
     llm_client.complete([])
     llm_client.complete([])
-    assert llm_client.usage == {"calls": 2, "prompt_tokens": 240, "completion_tokens": 16}
+    assert llm_client.usage == {"calls": 2, "prompt_tokens": 240, "completion_tokens": 16, "fallbacks": 0}
 
 
 def test_navigation_tool_resolves_loan_type_and_stage_from_db(monkeypatch):
@@ -179,3 +187,47 @@ def test_navigation_tool_handles_db_error_gracefully(monkeypatch):
     summary, blocks = navigation_tool.run({"query": "General Waiver Request", "loan_id": "L-1001"})
     assert summary["missing_params"] == ["loan_type", "loan_stage"]
     assert blocks[0]["link"] == "/loan/createLoan/{loan_type}/{loan_stage}/L-1001"
+
+
+def test_503_is_retried_with_backoff(monkeypatch, groq):
+    replies = iter([resp(503), OK])
+    monkeypatch.setattr(llm_client, "call_groq", lambda m, t=None: next(replies))
+    assert llm_client.complete([])["content"] == "hi"
+    assert groq == [1.5]
+
+
+def test_fallback_provider_used_when_primary_fails(monkeypatch, groq):
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "llama-3.1-8b-instant")
+    llm_client.reset_usage()
+    seen = []
+
+    def fake_call(cfg, messages, tools=None):
+        seen.append((cfg.name, cfg.model))
+        if cfg.name == "primary":
+            return resp(500)
+        return resp(200, {"choices": [{"message": {"role": "assistant", "content": "from fallback"}}]})
+
+    monkeypatch.setattr(llm_client, "call_provider", fake_call)
+    out = llm_client.complete([])
+    assert out["content"] == "from fallback"
+    assert seen == [("primary", llm_client._model()), ("fallback", "llama-3.1-8b-instant")]
+    assert llm_client.usage["fallbacks"] == 1
+
+
+def test_circuit_breaker_skips_primary_when_open(monkeypatch, groq):
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "llama-3.1-8b-instant")
+    llm_client._primary_cb.threshold = 2
+    seen = []
+
+    def fake_call(cfg, messages, tools=None):
+        seen.append(cfg.name)
+        if cfg.name == "primary":
+            return resp(500)
+        return resp(200, {"choices": [{"message": {"role": "assistant", "content": "fb"}}]})
+
+    monkeypatch.setattr(llm_client, "call_provider", fake_call)
+    llm_client.complete([])  # failure 1 -> fallback
+    llm_client.complete([])  # failure 2 (trips breaker) -> fallback
+    seen.clear()
+    llm_client.complete([])  # primary skipped, goes straight to fallback
+    assert seen == ["fallback"]

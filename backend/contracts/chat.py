@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -14,3 +16,10 @@ class ChatRequest(BaseModel):
     session_id: str | None = None  # from an earlier reply; the server then remembers the chat
     role: str | None = None  # the user's role, e.g. "employee"
     engine: str | None = None  # data engine name, see backend/data/engine.py (default "builder")
+
+
+class FeedbackRequest(BaseModel):
+    trace_id: str
+    rating: Literal["up", "down"]
+    comment: str | None = None
+    session_id: str | None = None

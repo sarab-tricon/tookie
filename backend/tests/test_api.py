@@ -186,3 +186,15 @@ def test_default_engine_is_the_builder(monkeypatch):
     script(monkeypatch, [ask_data(), {"role": "assistant", "content": "builder answer"}])
     res = client.post("/api/chat", json={"message": "hello"})
     assert res.json()["blocks"][0]["text"] == "builder answer"
+
+
+def test_chat_stream_emits_status_and_done_events(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    script(monkeypatch, [ask_data("loans"), {"role": "assistant", "content": "streamed answer"}])
+    res = client.post("/api/chat/stream", json={"message": "loans"})
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    assert "event: status" in res.text
+    assert "Querying loan data" in res.text
+    assert "event: done" in res.text
+    assert "streamed answer" in res.text

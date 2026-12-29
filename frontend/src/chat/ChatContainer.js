@@ -6,7 +6,7 @@
 
 import { createMessageList } from './MessageList.js';
 import { createChatInput } from './ChatInput.js';
-import { sendChatMessage, blocksToText } from '../services/chatService.js';
+import { sendChatMessageStream, sendFeedback, blocksToText } from '../services/chatService.js';
 
 export function createChatContainer({ variant = 'fullscreen', role = 'employee', onNavigate } = {}) {
   const container = document.createElement('section');
@@ -14,6 +14,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
 
   let messages = [];
   let thinking = false;
+  let thinkingStatus = '';
   let sessionId = null; // from the last reply; the server uses it to remember this chat
 
   // Engine switch: "hybrid" = structured tools first, model-written SQL if they cannot answer (default);
@@ -51,6 +52,11 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
   const messageList = createMessageList({
     onSuggestionClick: (query) => handleSend(query),
     onNavigate,
+    onFeedback: (msg, rating) => {
+      msg.feedback = rating;
+      render();
+      sendFeedback({ traceId: msg.traceId, rating, sessionId });
+    },
   });
 
   const chatInput = createChatInput({
@@ -62,7 +68,7 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
   container.appendChild(chatInput.el);
 
   function render() {
-    messageList.render(messages, { thinking });
+    messageList.render(messages, { thinking, thinkingStatus });
     chatInput.setDisabled(thinking);
   }
 
@@ -77,16 +83,26 @@ export function createChatContainer({ variant = 'fullscreen', role = 'employee',
 
     messages = [...messages, { role: 'user', text }];
     thinking = true;
+    thinkingStatus = 'Thinking…';
     render();
 
     try {
-      const reply = await sendChatMessage(text, history, { role, engine, sessionId });
+      const reply = await sendChatMessageStream(
+        text,
+        history,
+        { role, engine, sessionId },
+        (statusText) => {
+          thinkingStatus = statusText;
+          render();
+        },
+      );
       if (reply.sessionId) sessionId = reply.sessionId;
       messages = [...messages, reply];
     } catch (err) {
       messages = [...messages, { role: 'error', text: err.message || 'Something went wrong.' }];
     } finally {
       thinking = false;
+      thinkingStatus = '';
       render();
     }
   }

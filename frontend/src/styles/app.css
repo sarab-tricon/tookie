@@ -272,14 +272,28 @@ body {
 /* Typing indicator */
 .typing {
   display: flex;
-  gap: 5px;
+  align-items: center;
+  gap: 10px;
   padding: 12px 14px;
   background: #ffffff;
   border: 1px solid #e3e6eb;
   border-radius: 12px;
 }
 
-.typing span {
+.typing-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.thinking-status {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #64748b;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.typing-dots span {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -287,11 +301,11 @@ body {
   animation: tookie-dot 1s infinite ease-in-out;
 }
 
-.typing span:nth-child(2) {
+.typing-dots span:nth-child(2) {
   animation-delay: 0.15s;
 }
 
-.typing span:nth-child(3) {
+.typing-dots span:nth-child(3) {
   animation-delay: 0.3s;
 }
 
@@ -716,4 +730,43 @@ body {
 .reply-table td.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.bot-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: min(100%, 980px);
+}
+
+.feedback-bar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-left: 2px;
+}
+
+.feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  border-radius: 6px;
+  padding: 5px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.feedback-btn:hover {
+  color: #1c2430;
+  background: #e2e8f0;
+}
+
+.feedback-btn--on {
+  color: #1f5eff;
+  background: #eff6ff;
 }

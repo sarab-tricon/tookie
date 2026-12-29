@@ -24,8 +24,10 @@ def obs(monkeypatch):
     monkeypatch.delenv("OBS_ALLOW_REMOTE", raising=False)
     monkeypatch.setenv("GROQ_API_KEY", "x")
     store.reset_store()
+    llm_client._primary_cb.reset()
     yield
     store.reset_store()
+    llm_client._primary_cb.reset()
 
 
 def tool_call(name, args, id_="c1"):
@@ -205,6 +207,21 @@ def test_chat_replies_carry_no_trace_id_when_tracing_is_off(monkeypatch):
     monkeypatch.delenv("OBSERVABILITY")
     monkeypatch.setattr(llm_client, "complete", lambda m, tools=None: {"role": "assistant", "content": "hello"})
     assert "trace_id" not in client.post("/api/chat", json={"message": "hi"}).json()["meta"]
+
+
+def test_feedback_records_rating_and_updates_stats(monkeypatch):
+    monkeypatch.setattr(llm_client, "complete", lambda m, tools=None: {"role": "assistant", "content": "hello"})
+    chat_res = client.post("/api/chat", json={"message": "hi"}).json()
+    trace_id = chat_res["meta"]["trace_id"]
+
+    fb_res = client.post("/api/feedback", json={"trace_id": trace_id, "rating": "up", "comment": "accurate"})
+    assert fb_res.status_code == 200 and fb_res.json() == {"ok": True}
+
+    s = store.get_store()
+    saved = s.get(trace_id)
+    assert saved["feedback"] == 1 and saved["feedback_comment"] == "accurate"
+    stats = s.stats(1)
+    assert stats["feedback_up"] == 1 and stats["feedback_down"] == 0
 
 
 # ---- the database sink (needs the table from backend/db/observability.sql) ---------------------------------
