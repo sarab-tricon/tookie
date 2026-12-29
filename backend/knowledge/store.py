@@ -55,3 +55,9 @@ def load_sections() -> tuple[Section, ...]:
     for path in sorted(DOCS_DIR.glob("*.md")):
         out.extend(_parse(path))
     return tuple(out)
+
+
+def reload_sections() -> int:
+    """Clear the cached sections and reload from disk; returns total section count."""
+    load_sections.cache_clear()
+    return len(load_sections())

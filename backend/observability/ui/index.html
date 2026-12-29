@@ -32,12 +32,12 @@
   .filters input[type=search] { min-width: 240px; }
   .layout { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1.3fr); gap: 14px; align-items: start; }
   @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
-  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; min-width: 0; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
   th { font-size: 12px; color: var(--muted); font-weight: 600; background: color-mix(in srgb, var(--line) 35%, transparent); }
   tbody tr { cursor: pointer; } tbody tr:hover, tbody tr.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  td.q { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.q { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; }
   .pill.ok { color: var(--ok); } .pill.error { color: var(--err); }
@@ -87,7 +87,7 @@
   </div>
   <div class="layout">
     <div class="box"><table>
-      <thead><tr><th class="n">#</th><th>When</th><th>Question</th><th>Engine</th><th>Status</th><th class="n">Time</th><th class="n">LLM</th><th class="n">Tokens</th><th class="n">SQL</th></tr></thead>
+      <thead><tr><th class="n">#</th><th>When</th><th>Question</th><th>Engine</th><th>Status</th><th>Feedback</th><th class="n">Time</th><th class="n">LLM</th><th class="n">Tokens</th><th class="n">SQL</th></tr></thead>
       <tbody id="list"></tbody>
     </table><div class="empty" id="listEmpty" hidden>No requests yet. Ask Tookie something.</div></div>
     <div class="box" id="detailBox"><div class="empty">Select a request to see its full lifecycle.</div></div>
@@ -119,7 +119,8 @@ async function loadStats() {
   if (s.dropped) b.append(el('div', { class: 'banner', text: s.dropped + ' traces were dropped because the write queue was full.' }));
   const rate = s.requests ? Math.round(100 * s.errors / s.requests) : 0;
   const cards = [[fmtNum(s.requests), 'requests'], [fmtNum(s.errors) + ' (' + rate + '%)', 'errors'], [fmtMs(s.p50_ms), 'median time'], [fmtMs(s.p95_ms), 'p95 time'],
-    [fmtNum(s.llm_calls), 'model calls'], [fmtNum(s.prompt_tokens + s.completion_tokens), 'tokens (' + fmtNum(s.prompt_tokens) + ' in / ' + fmtNum(s.completion_tokens) + ' out)']];
+    [fmtNum(s.llm_calls), 'model calls'], [fmtNum(s.prompt_tokens + s.completion_tokens), 'tokens (' + fmtNum(s.prompt_tokens) + ' in / ' + fmtNum(s.completion_tokens) + ' out)'],
+    [fmtNum(s.feedback_up) + ' up / ' + fmtNum(s.feedback_down) + ' down', 'feedback']];
   for (const e of s.by_engine || []) cards.push([fmtNum(e.requests), e.engine + ' requests']);
   $('cards').replaceChildren(...cards.map(([v, l]) => el('div', { class: 'card' }, el('div', { class: 'v', text: v }), el('div', { class: 'l', text: l }))));
 }
@@ -136,6 +137,7 @@ async function loadList() {
       el('td', { class: 'q', text: t.user_message || '', title: t.user_message || '' }),
       el('td', { text: t.engine + (t.route && t.route !== t.engine ? ' → ' + t.route : '') }),
       el('td', {}, el('span', { class: 'pill ' + t.status, text: t.status })),
+      el('td', {}, t.feedback === 1 ? el('span', { class: 'pill ok', text: '👍' }) : t.feedback === -1 ? el('span', { class: 'pill error', text: '👎' }) : el('span', { class: 'muted', text: '—' })),
       el('td', { class: 'n' + (t.duration_ms > 10000 ? ' slow' : ''), text: fmtMs(t.duration_ms) }),
       el('td', { class: 'n', text: t.llm_calls }),
       el('td', { class: 'n', text: fmtNum(t.prompt_tokens + t.completion_tokens) }),
@@ -162,8 +164,9 @@ function renderDetail() {
   const depth = depthOf(spans), total = Math.max(t.duration_ms, 1);
   const wrap = el('div', { class: 'detail' });
   wrap.append(el('h2', { text: t.user_message || '(no message)' }));
+  const fbLabel = t.feedback === 1 ? '👍 helpful' : t.feedback === -1 ? '👎 not helpful' : 'none';
   wrap.append(el('div', { class: 'kv' },
-    kv('status', t.status), kv('time', fmtMs(t.duration_ms)), kv('engine', t.engine + (t.route ? ' → ' + t.route : '')),
+    kv('status', t.status), kv('feedback', fbLabel + (t.feedback_comment ? ' (' + t.feedback_comment + ')' : '')), kv('time', fmtMs(t.duration_ms)), kv('engine', t.engine + (t.route ? ' → ' + t.route : '')),
     kv('model calls', t.llm_calls), kv('tokens', fmtNum(t.prompt_tokens) + ' in / ' + fmtNum(t.completion_tokens) + ' out'), kv('SQL queries', t.db_queries),
     kv('session', (t.session_id || '').slice(0, 8)), kv('started', new Date(t.started_at).toLocaleString())));
   if (t.error) wrap.append(el('div', { class: 'errtxt', text: 'Error: ' + t.error }));

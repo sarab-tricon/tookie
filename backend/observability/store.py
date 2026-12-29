@@ -22,7 +22,7 @@ MEMORY_TRACES = 200
 QUEUE_SIZE = 1000
 RETENTION_DAYS = 14
 SUMMARY_COLUMNS = ("trace_id, started_at, duration_ms, session_id, engine, route, user_message, status, error, "
-                   "llm_calls, prompt_tokens, completion_tokens, db_queries")
+                   "llm_calls, prompt_tokens, completion_tokens, db_queries, feedback, feedback_comment")
 INSERT_SQL = """
 INSERT INTO observability.llm_traces
   (trace_id, started_at, duration_ms, session_id, engine, route, user_message, status, error,
@@ -173,6 +173,32 @@ class TraceStore:
         with self._lock:
             return next((t for t in self._mem if t["trace_id"] == trace_id), None)
 
+    def save_feedback(self, trace_id: str, rating: str, comment: str | None = None) -> bool:
+        """Record user feedback (rating: 'up' | 'down') for a trace_id in memory and Postgres if configured."""
+        score = 1 if rating == "up" else -1
+        clean_comment = comment.strip()[:1000] if comment and comment.strip() else None
+        fb_at = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            for item in self._mem:
+                if item.get("trace_id") == trace_id:
+                    item["feedback"] = score
+                    item["feedback_comment"] = clean_comment
+                    item["feedback_at"] = fb_at
+                    break
+        if self.db_url():
+            try:
+                import psycopg
+
+                with psycopg.connect(self.db_url(), autocommit=True, connect_timeout=5) as conn:
+                    conn.execute(
+                        "UPDATE observability.llm_traces SET feedback = %s, feedback_comment = %s, feedback_at = now() WHERE trace_id::text = %s",
+                        (score, clean_comment, trace_id),
+                    )
+            except Exception as err:
+                self.last_db_error = f"{type(err).__name__}: {str(err)[:200]}"
+                log.warning("feedback not saved to the database: %s", self.last_db_error)
+        return True
+
     def stats(self, hours: int = 24) -> dict[str, Any]:
         hours = max(1, min(int(hours), 24 * 14))
         rows = self._query(
@@ -182,7 +208,9 @@ class TraceStore:
                       coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms), 0)::int AS p95_ms,
                       coalesce(sum(llm_calls), 0)::int AS llm_calls,
                       coalesce(sum(prompt_tokens), 0)::int AS prompt_tokens,
-                      coalesce(sum(completion_tokens), 0)::int AS completion_tokens
+                      coalesce(sum(completion_tokens), 0)::int AS completion_tokens,
+                      count(*) FILTER (WHERE feedback = 1)::int AS feedback_up,
+                      count(*) FILTER (WHERE feedback = -1)::int AS feedback_down
                FROM observability.llm_traces WHERE started_at >= now() - make_interval(hours => %s)""", (hours,))
         if rows is not None:
             by_engine = self._query(
@@ -202,6 +230,8 @@ class TraceStore:
             "p95_ms": durations[min(len(durations) - 1, int(len(durations) * 0.95))] if durations else 0,
             "llm_calls": sum(t["llm_calls"] for t in items), "prompt_tokens": sum(t["prompt_tokens"] for t in items),
             "completion_tokens": sum(t["completion_tokens"] for t in items),
+            "feedback_up": sum(1 for t in items if t.get("feedback") == 1),
+            "feedback_down": sum(1 for t in items if t.get("feedback") == -1),
             "by_engine": [{"engine": e, "requests": n} for e, n in sorted(engines.items(), key=lambda x: -x[1])],
             "hours": hours, "source": "memory", "dropped": self.dropped,
         }

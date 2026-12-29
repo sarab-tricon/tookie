@@ -8,7 +8,7 @@ final `text` block carries the `sources`).
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable
 
 from backend.data import DataEngine, EngineReply
 from backend.tools import knowledge_tool, navigation_tool
@@ -52,14 +52,24 @@ SYSTEM_PROMPT = (
 )
 
 
-def respond(user_message: str, history: list[dict[str, str]], engine: DataEngine) -> EngineReply:
+def respond(
+    user_message: str,
+    history: list[dict[str, str]],
+    engine: DataEngine,
+    on_status: Callable[[str], None] | None = None,
+) -> EngineReply:
     """Answer one user message. `history` is earlier [{"role": "user"|"assistant", "content": ...}]."""
+    def notify(msg: str) -> None:
+        if on_status:
+            on_status(msg)
+
     messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages += history[-MAX_HISTORY:]
     messages.append({"role": "user", "content": user_message})
     extra_blocks: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
 
+    notify("Thinking…")
     for _ in range(MAX_STEPS):
         msg = llm_client.complete(messages, TOOLS)
         calls = msg.get("tool_calls") or []
@@ -73,11 +83,14 @@ def respond(user_message: str, history: list[dict[str, str]], engine: DataEngine
         for call in calls:
             name, raw = call["function"]["name"], call["function"].get("arguments", "")
             if name == "ask_data":  # the engine writes the whole reply, so no further model call is needed
+                notify("Querying loan data…")
                 return engine.run(_question(raw, user_message), history[-MAX_HISTORY:])
             if name == "ask_knowledge_base":
+                notify("Searching knowledge base…")
                 content, found = _run_knowledge_base(raw)
                 sources.extend(found)
             else:
+                notify("Locating portal field…")
                 content, blocks = _run_find_field(name, raw)
                 extra_blocks.extend(blocks)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})

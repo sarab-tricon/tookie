@@ -51,13 +51,13 @@ function renderBlocks(blocks, handlers) {
   return stack;
 }
 
-export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
+export function createMessageList({ onSuggestionClick, onNavigate, onFeedback } = {}) {
   const el = document.createElement('div');
   el.className = 'chat-messages';
   el.setAttribute('role', 'log');
   el.setAttribute('aria-live', 'polite');
 
-  function render(messages, { thinking = false } = {}) {
+  function render(messages, { thinking = false, thinkingStatus = '' } = {}) {
     el.innerHTML = '';
 
     if (!messages.length && !thinking) {
@@ -114,7 +114,28 @@ export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
         ? m.blocks
         : [{ type: 'error', text: m.text || 'Something went wrong.' }];
 
-      row.appendChild(renderBlocks(blocks, { onNavigate }));
+      const contentWrap = document.createElement('div');
+      contentWrap.className = 'bot-content';
+      contentWrap.appendChild(renderBlocks(blocks, { onNavigate }));
+
+      if (m.role === 'bot') {
+        const fbBar = document.createElement('div');
+        fbBar.className = 'feedback-bar';
+        const thumbUpSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>`;
+        const thumbDownSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>`;
+        fbBar.innerHTML = `
+          <button type="button" class="feedback-btn${m.feedback === 'up' ? ' feedback-btn--on' : ''}" data-rating="up" aria-label="Helpful" title="Helpful">${thumbUpSvg}</button>
+          <button type="button" class="feedback-btn${m.feedback === 'down' ? ' feedback-btn--on' : ''}" data-rating="down" aria-label="Not helpful" title="Not helpful">${thumbDownSvg}</button>
+        `;
+        fbBar.addEventListener('click', (e) => {
+          const btn = e.target.closest('.feedback-btn');
+          if (!btn) return;
+          onFeedback?.(m, btn.dataset.rating);
+        });
+        contentWrap.appendChild(fbBar);
+      }
+
+      row.appendChild(contentWrap);
       el.appendChild(row);
     }
 
@@ -123,7 +144,10 @@ export function createMessageList({ onSuggestionClick, onNavigate } = {}) {
       row.className = 'msg-row msg-row-bot';
       row.innerHTML = `
         <div class="bot-avatar"><img src="${ICON_URL}" alt="Tookie"></div>
-        <div class="typing" aria-label="Tookie is thinking"><span></span><span></span><span></span></div>
+        <div class="typing" aria-label="Tookie is thinking">
+          <div class="typing-dots"><span></span><span></span><span></span></div>
+          ${thinkingStatus ? `<span class="thinking-status">${esc(thinkingStatus)}</span>` : ''}
+        </div>
       `;
       el.appendChild(row);
     }

@@ -116,8 +116,113 @@ export async function sendChatMessage(text, history = [], options = {}) {
     if (!Array.isArray(data.blocks) || data.blocks.length === 0) {
       return { role: 'bot', blocks: errorBlocks('The assistant sent an empty reply.') };
     }
-    return { role: 'bot', blocks: data.blocks, sessionId: data.session_id || options.sessionId || undefined };
+    return {
+      role: 'bot',
+      blocks: data.blocks,
+      sessionId: data.session_id || options.sessionId || undefined,
+      traceId: data.meta?.trace_id || undefined,
+    };
   } catch {
     return { role: 'bot', blocks: errorBlocks('Unable to reach the Tookie back end.') };
+  }
+}
+
+/**
+ * Streams a user message via SSE (`POST /api/chat/stream`), calling `onStatus(message)` as steps progress.
+ * Falls back to `sendChatMessage` if streaming is unavailable.
+ * @param {string} text
+ * @param {Array<{role: string, text: string}>} history
+ * @param {{ role?: string, engine?: 'builder' | 'sqlgen' | 'hybrid', sessionId?: string | null }} [options]
+ * @param {(message: string) => void} [onStatus]
+ */
+export async function sendChatMessageStream(text, history = [], options = {}, onStatus) {
+  if (USE_MOCKS) {
+    onStatus?.('Thinking…');
+    await new Promise((r) => setTimeout(r, 250));
+    return { role: 'bot', blocks: mockReplyFor(text) };
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: [...history, { role: 'user', text }],
+        role: options.role || 'employee',
+        engine: options.engine || 'hybrid',
+        ...(options.sessionId ? { session_id: options.sessionId } : {}),
+      }),
+    });
+
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => ({}));
+      return { role: 'bot', blocks: errorBlocks(data.message || `Request failed (${res.status}).`) };
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalReply = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() || '';
+      for (const chunk of chunks) {
+        let eventName = 'message';
+        let dataLine = '';
+        for (const line of chunk.split('\n')) {
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+        }
+        if (!dataLine) continue;
+        const payload = JSON.parse(dataLine);
+        if (eventName === 'status' && payload.message) {
+          onStatus?.(payload.message);
+        } else if (eventName === 'done') {
+          finalReply = {
+            role: 'bot',
+            blocks: payload.blocks,
+            sessionId: payload.session_id || options.sessionId || undefined,
+            traceId: payload.meta?.trace_id || undefined,
+          };
+        } else if (eventName === 'error') {
+          finalReply = {
+            role: 'bot',
+            blocks: Array.isArray(payload.blocks) ? payload.blocks : errorBlocks(payload.message || 'Something went wrong.'),
+          };
+        }
+      }
+    }
+
+    return finalReply || { role: 'bot', blocks: errorBlocks('The assistant sent an empty reply.') };
+  } catch {
+    return sendChatMessage(text, history, options);
+  }
+}
+
+/**
+ * Sends thumbs-up / thumbs-down feedback for a reply trace.
+ * @param {{ traceId?: string, rating: 'up' | 'down', comment?: string, sessionId?: string }} payload
+ */
+export async function sendFeedback({ traceId, rating, comment, sessionId } = {}) {
+  if (USE_MOCKS || !traceId) return { ok: true };
+  try {
+    const res = await fetch(`${API_BASE}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trace_id: traceId,
+        rating,
+        ...(comment ? { comment } : {}),
+        ...(sessionId ? { session_id: sessionId } : {}),
+      }),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
   }
 }
